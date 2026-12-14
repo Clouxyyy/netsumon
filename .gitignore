@@ -1,0 +1,22 @@
+.env
+*.pcap
+*.pcapng
+*.pcap.gz
+*.key
+*.pem
+id_rsa*
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.sqlite
+*.sqlite3
+*.db
+sensor/logs/
+zeek-logs/
+alerts.jsonl
+screenshots/
+.DS_Store
+
+# course transcripts stay local, never pushed
+docs/transkrip_*.md

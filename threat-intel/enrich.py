@@ -1,0 +1,104 @@
+"""Threat-intel enrichment for Network Flow Watch.
+
+Owner: Member 5. Looks up external IPs against AlienVault OTX and AbuseIPDB,
+caches results under snapshots/ so the demo never depends on the network.
+
+Usage:
+    python3 threat-intel/enrich.py --ip 203.0.113.9
+    python3 threat-intel/enrich.py --alerts alerts.jsonl --out alerts.enriched.jsonl
+"""
+import argparse
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+SNAPSHOT_DIR = Path(__file__).with_name("snapshots")
+OTX_URL = "https://otx.alienvault.com/api/v1/indicators/IPv4/{ip}/general"
+ABUSE_URL = "https://api.abuseipdb.com/api/v2/check?ipAddress={ip}&maxAgeInDays=90"
+
+
+def _cache_path(ip):
+    SNAPSHOT_DIR.mkdir(exist_ok=True)
+    return SNAPSHOT_DIR / f"{ip}.json"
+
+
+def _get(url, headers):
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def lookup_otx(ip):
+    key = os.environ.get("OTX_API_KEY")
+    if not key:
+        return {"source": "otx", "ok": False, "reason": "no OTX_API_KEY"}
+    try:
+        data = _get(OTX_URL.format(ip=ip), {"X-OTX-API-KEY": key})
+        pulses = data.get("pulse_info", {}).get("count", 0)
+        return {"source": "otx", "ok": True, "pulses": pulses, "malicious": pulses > 0}
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as exc:
+        return {"source": "otx", "ok": False, "reason": str(exc)}
+
+
+def lookup_abuseipdb(ip):
+    key = os.environ.get("ABUSEIPDB_API_KEY")
+    if not key:
+        return {"source": "abuseipdb", "ok": False, "reason": "no ABUSEIPDB_API_KEY"}
+    try:
+        data = _get(ABUSE_URL.format(ip=ip), {"Key": key, "Accept": "application/json"})
+        score = data.get("data", {}).get("abuseConfidenceScore", 0)
+        return {"source": "abuseipdb", "ok": True, "score": score, "malicious": score >= 50}
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as exc:
+        return {"source": "abuseipdb", "ok": False, "reason": str(exc)}
+
+
+def enrich(ip, refresh=False):
+    cache = _cache_path(ip)
+    if cache.exists() and not refresh:
+        return json.loads(cache.read_text(encoding="utf-8"))
+    result = {
+        "ip": ip,
+        "checked_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "results": [lookup_otx(ip), lookup_abuseipdb(ip)],
+    }
+    result["malicious"] = any(item.get("malicious") for item in result["results"])
+    cache.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result
+
+
+def enrich_alerts(alerts, refresh=False):
+    for alert in alerts:
+        if alert.get("dst_port") in (53,):
+            alert["threat_intel"] = {"skipped": "domain, not IP"}
+            continue
+        alert["threat_intel"] = enrich(alert["dst"], refresh=refresh)
+    return alerts
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="threat_intel.enrich")
+    parser.add_argument("--ip")
+    parser.add_argument("--alerts")
+    parser.add_argument("--out")
+    parser.add_argument("--refresh", action="store_true")
+    args = parser.parse_args()
+
+    if args.ip:
+        print(json.dumps(enrich(args.ip, refresh=args.refresh), indent=2))
+        return
+
+    with open(args.alerts, encoding="utf-8") as handle:
+        alerts = [json.loads(line) for line in handle if line.strip()]
+    alerts = enrich_alerts(alerts, refresh=args.refresh)
+    out = args.out or "alerts.enriched.jsonl"
+    with open(out, "w", encoding="utf-8") as handle:
+        for alert in alerts:
+            handle.write(json.dumps(alert) + "\n")
+    print(f"enriched {len(alerts)} alerts -> {out}")
+
+
+if __name__ == "__main__":
+    main()

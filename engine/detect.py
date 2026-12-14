@@ -1,0 +1,179 @@
+import math
+import statistics
+from datetime import datetime
+
+from . import config, store
+
+SEVERITY = {
+    "night_upload": "high",
+    "dns_smuggling": "high",
+    "beaconing": "high",
+    "new_device": "medium",
+}
+
+
+def entropy(text):
+    if not text:
+        return 0.0
+    counts = {}
+    for ch in text:
+        counts[ch] = counts.get(ch, 0) + 1
+    total = len(text)
+    return -sum((c / total) * math.log2(c / total) for c in counts.values())
+
+
+def base_domain(query):
+    labels = [part for part in query.split(".") if part]
+    return ".".join(labels[-2:]) if len(labels) >= 2 else query
+
+
+def hour_of(ts):
+    return datetime.fromtimestamp(ts).hour
+
+
+def _baseline(conn):
+    stats = {}
+    for src, dst, port, n, mean, p95 in conn.execute(
+        "SELECT src_ip, dst_ip, dst_port, n, mean_orig, p95_orig FROM baseline_stats"
+    ):
+        stats[(src, dst, port)] = (n, mean, p95)
+    macs = {row[0] for row in conn.execute("SELECT mac FROM known_macs")}
+    return stats, macs
+
+
+def _global_p95(conn):
+    values = [row[0] for row in conn.execute("SELECT orig_bytes FROM flows")]
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    idx = max(0, min(len(ordered) - 1, math.ceil(0.95 * len(ordered)) - 1))
+    return float(ordered[idx])
+
+
+def detect_night_upload(conn, stats, global_p95):
+    alerts = []
+    for ts, src, dst, port, orig in conn.execute(
+        "SELECT ts, src_ip, dst_ip, dst_port, orig_bytes FROM flows WHERE orig_bytes > 0"
+    ):
+        hour = hour_of(ts)
+        if config.WORK_START <= hour < config.WORK_END:
+            continue
+        p95 = stats.get((src, dst, port), (0, 0.0, global_p95))[2] or global_p95
+        threshold = max(config.NIGHT_MIN_BYTES, config.UPLOAD_FACTOR * p95)
+        if orig >= threshold:
+            alerts.append(_alert(
+                "night_upload", ts, src, dst, port,
+                f"{orig} bytes at {hour:02d}:00 (threshold {int(threshold)})",
+            ))
+    return alerts
+
+
+def detect_dns_smuggling(conn):
+    alerts = []
+    windows = {}
+    for ts, src, query in conn.execute(
+        "SELECT ts, src_ip, query FROM dns WHERE query IS NOT NULL AND query <> ''"
+    ):
+        label = query.split(".")[0]
+        if len(label) > config.DNS_LABEL_MAX or entropy(label) > config.DNS_ENTROPY_MAX:
+            alerts.append(_alert(
+                "dns_smuggling", ts, src, base_domain(query), 53,
+                f"label='{label[:40]}' len={len(label)} entropy={entropy(label):.2f}",
+            ))
+        windows.setdefault((src, base_domain(query)), []).append(ts)
+
+    for (src, domain), times in windows.items():
+        times.sort()
+        start = 0
+        for end in range(len(times)):
+            while times[end] - times[start] > config.DNS_WINDOW:
+                start += 1
+            if end - start + 1 > config.DNS_RATE_MAX:
+                alerts.append(_alert(
+                    "dns_smuggling", times[end], src, domain, 53,
+                    f"{end - start + 1} queries in {config.DNS_WINDOW}s",
+                ))
+                break
+    return alerts
+
+
+def detect_beaconing(conn):
+    alerts = []
+    series = {}
+    for ts, src, dst, port in conn.execute(
+        "SELECT ts, src_ip, dst_ip, dst_port FROM flows"
+    ):
+        series.setdefault((src, dst, port), []).append(ts)
+
+    for (src, dst, port), times in series.items():
+        if len(times) < config.BEACON_MIN_CONNS:
+            continue
+        times.sort()
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        mean = statistics.mean(gaps)
+        if mean <= 0:
+            continue
+        cv = statistics.pstdev(gaps) / mean
+        if cv < config.BEACON_CV_MAX:
+            alerts.append(_alert(
+                "beaconing", times[-1], src, dst, port,
+                f"{len(times)} conns, mean gap {mean:.1f}s, cv {cv:.3f}",
+            ))
+    return alerts
+
+
+def detect_new_device(conn, known_macs):
+    alerts = []
+    for ts, src, dst, port, mac in conn.execute(
+        "SELECT ts, src_ip, dst_ip, dst_port, src_mac FROM flows WHERE src_mac <> ''"
+    ):
+        if mac not in known_macs:
+            alerts.append(_alert(
+                "new_device", ts, src, dst, port,
+                f"unseen MAC {mac}",
+            ))
+    return alerts
+
+
+def _alert(rule, ts, src, dst, port, detail):
+    return {
+        "rule": rule,
+        "ts": float(ts),
+        "time": datetime.fromtimestamp(ts).isoformat(timespec="seconds"),
+        "src": src,
+        "dst": dst,
+        "dst_port": int(port),
+        "severity": SEVERITY[rule],
+        "attck": config.ATTACK_MAP[rule],
+        "detail": detail,
+        "triage": "pending",
+        "threat_intel": None,
+    }
+
+
+def dedup(alerts):
+    seen = set()
+    unique = []
+    for alert in alerts:
+        bucket = int(alert["ts"] // config.COOLDOWN_SECONDS)
+        key = (alert["rule"], alert["src"], alert["dst"], bucket)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(alert)
+    return unique
+
+
+def run(conn):
+    if not store.get_meta(conn, "frozen"):
+        raise SystemExit("baseline not frozen; run `cli.py baseline --freeze` first")
+    stats, macs = _baseline(conn)
+    global_p95 = _global_p95(conn)
+    alerts = []
+    alerts += detect_night_upload(conn, stats, global_p95)
+    alerts += detect_dns_smuggling(conn)
+    alerts += detect_beaconing(conn)
+    alerts += detect_new_device(conn, macs)
+    alerts = dedup(alerts)
+    alerts.sort(key=lambda a: a["ts"])
+    return alerts

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Owner: Member 4 + Member 5 (CDB list). Rule 100100 checks the source IP
+     against a CDB list built from the AlienVault / AbuseIPDB snapshot. -->
+<group name="netsumon,threat_intel,">
+  <rule id="100100" level="10">
+    <if_sid>5715,5760,5763</if_sid>
+    <list field="srcip" lookup="match_key">etc/lists/alienvault-reputation</list>
+    <description>netsumon: source IP found in threat-intel reputation list</description>
+    <mitre>
+      <id>T1078</id>
+    </mitre>
+    <group>netsumon_threat_intel,</group>
+  </rule>
+
+  <rule id="100110" level="12">
+    <if_sid>100100</if_sid>
+    <description>netsumon: high-confidence threat-intel hit, block candidate</description>
+    <group>netsumon_threat_intel,</group>
+  </rule>
+</group>

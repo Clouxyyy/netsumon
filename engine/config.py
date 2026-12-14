@@ -1,0 +1,33 @@
+import os
+
+
+def _int(name, default):
+    return int(os.environ.get(name, default))
+
+
+def _float(name, default):
+    return float(os.environ.get(name, default))
+
+
+WORK_START = _int("WORK_START", 6)
+WORK_END = _int("WORK_END", 22)
+
+NIGHT_MIN_BYTES = _int("NIGHT_MIN_BYTES", 20 * 1024 * 1024)
+UPLOAD_FACTOR = _float("UPLOAD_FACTOR", 3.0)
+
+DNS_LABEL_MAX = _int("DNS_LABEL_MAX", 50)
+DNS_ENTROPY_MAX = _float("DNS_ENTROPY_MAX", 3.5)
+DNS_RATE_MAX = _int("DNS_RATE_MAX", 50)
+DNS_WINDOW = _int("DNS_WINDOW", 300)
+
+BEACON_MIN_CONNS = _int("BEACON_MIN_CONNS", 20)
+BEACON_CV_MAX = _float("BEACON_CV_MAX", 0.2)
+
+COOLDOWN_SECONDS = _int("COOLDOWN_SECONDS", 900)
+
+ATTACK_MAP = {
+    "night_upload": "T1041",
+    "dns_smuggling": "T1048.003",
+    "beaconing": "T1071",
+    "new_device": "T1200",
+}
