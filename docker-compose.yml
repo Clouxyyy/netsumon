@@ -11,6 +11,14 @@ services:
              iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE &&
              tail -f /dev/null"
     networks:
+      internet:
+        ipv4_address: 10.10.1.2
+      dmz:
+        ipv4_address: 10.10.2.2
+      data:
+        ipv4_address: 10.10.3.2
+      office:
+        ipv4_address: 10.10.4.2
 
   zeek:
     image: zeek/zeek:latest
