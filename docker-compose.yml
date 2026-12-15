@@ -12,9 +12,13 @@ services:
              tail -f /dev/null"
     networks:
       internet:
+        ipv4_address: 10.10.1.2
       dmz:
+        ipv4_address: 10.10.2.2
       data:
+        ipv4_address: 10.10.3.2
       office:
+        ipv4_address: 10.10.4.2
 
   zeek:
     image: zeek/zeek:latest
@@ -27,37 +31,78 @@ services:
     command: ["zeek", "-C", "/sensor/local.zeek"]
     networks:
       internet:
+        ipv4_address: 10.10.1.3
       dmz:
+        ipv4_address: 10.10.2.3
       data:
+        ipv4_address: 10.10.3.3
       office:
+        ipv4_address: 10.10.4.3
 
   web:
     image: nginx:alpine
     container_name: web
-    networks: [dmz]
+    cap_add: [NET_ADMIN]
+    command: >
+      sh -c "ip route replace default via 10.10.2.2 &&
+             exec nginx -g 'daemon off;'"
+    networks:
+      dmz:
+        ipv4_address: 10.10.2.10
 
   db:
     image: postgres:16-alpine
     container_name: db
+    cap_add: [NET_ADMIN]
     environment:
       POSTGRES_PASSWORD: example
-    networks: [data]
+    command: >
+      sh -c "ip route replace default via 10.10.3.2 &&
+             exec docker-entrypoint.sh postgres"
+    networks:
+      data:
+        ipv4_address: 10.10.3.10
 
   staff:
     image: alpine:3.20
     container_name: staff
-    command: ["sh", "-c", "apk add --no-cache curl iperf3 bind-tools >/dev/null; tail -f /dev/null"]
-    networks: [office]
+    cap_add: [NET_ADMIN]
+    command: >
+      sh -c "apk add --no-cache curl iperf3 bind-tools >/dev/null &&
+             ip route replace default via 10.10.4.2 &&
+             tail -f /dev/null"
+    networks:
+      office:
+        ipv4_address: 10.10.4.10
 
   ntopng:
     image: ntop/ntopng:stable
     container_name: ntopng
+    cap_add: [NET_ADMIN]
     command: ["-i", "eth0", "-w", "3000"]
     ports: ["3000:3000"]
-    networks: [office]
+    networks:
+      office:
+        ipv4_address: 10.10.4.11
 
 networks:
   internet:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.1.0/24
   dmz:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.2.0/24
   data:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.3.0/24
   office:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.10.4.0/24
