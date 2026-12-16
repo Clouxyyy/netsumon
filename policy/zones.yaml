@@ -1,0 +1,29 @@
+# Peta subnet -> zona dan matriks alur antar-zona.
+# Satu sumber kebenaran untuk M1 (firewall), M3 (detektor segmentasi), M4 (dashboard).
+version: 1
+
+zones:
+  internet: ["10.10.1.0/24"]
+  dmz:      ["10.10.2.0/24"]
+  data:     ["10.10.3.0/24"]
+  office:   ["10.10.4.0/24"]
+
+default_public_zone: internet
+default_private_zone: unknown
+
+# Alur yang DIIZINKAN. Selain ini dianggap pelanggaran (calon detektor POL-05).
+# proto: tcp | udp | icmp | any. ports kosong = semua port. Berlaku per zona.
+allowed_flows:
+  - {from: office, to: dmz,      proto: tcp,  ports: [80, 443], note: "akses web internal"}
+  - {from: office, to: dmz,      proto: udp,  ports: [53],      note: "DNS ke resolver DMZ"}
+  - {from: office, to: dmz,      proto: icmp, ports: [],        note: "ping troubleshooting"}
+  - {from: office, to: internet, proto: tcp,  ports: [80, 443], note: "akses web karyawan"}
+  - {from: office, to: internet, proto: udp,  ports: [53],      note: "DNS (sementara ke 8.8.8.8)"}
+  - {from: office, to: internet, proto: icmp, ports: [],        note: "ping troubleshooting"}
+  - {from: dmz,    to: data,     proto: tcp,  ports: [5432],    note: "web -> database PostgreSQL"}
+  - {from: dmz,    to: internet, proto: udp,  ports: [53],      note: "resolver -> DNS luar"}
+  - {from: data,   to: dmz,      proto: udp,  ports: [53],      note: "DNS ke resolver DMZ"}
+  - {from: data,   to: internet, proto: tcp,  ports: [443],     note: "backup terjadwal ke cloud"}
+  - {from: internet, to: dmz,    proto: tcp,  ports: [80, 443], note: "layanan web publik di DMZ"}
+
+# Sengaja DITOLAK: data/dmz -> office, internet -> office/data, office -> data langsung.

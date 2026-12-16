@@ -30,6 +30,15 @@ Stub ada di `cards/` — lengkapi perintahnya.
 4. Baru jalankan kartu → ingest → `detect`.
 5. Tiap kartu harus menghasilkan **tepat 1** alert. Isi tabel bukti.
 
+Atau satu perintah (memakai sampel):
+
+```bash
+tests/run_demo.sh
+```
+
+Script menjalankan reset → ingest normal → `baseline --freeze` → detect (harus 0 alert) →
+ingest attack → detect (harus 4 alert) → validasi `tools/validate_alerts.py`.
+
 ## Checklist M6
 
 - [ ] 4 skrip kartu live berfungsi.
