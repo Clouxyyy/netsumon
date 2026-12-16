@@ -49,8 +49,13 @@ docker exec rtr nft list ruleset | grep -q "FW-DROP" || fail "Aturan log FW-DROP
 pass "Firewall nftables default-deny terpasang di rtr"
 
 echo "== 4/7 Memeriksa header Ethernet asli (non-SLL) di mon0p"
-(sleep 1; docker exec staff curl -s --max-time 3 http://172.16.10.10 >/dev/null || true; docker exec staff curl -s --max-time 3 http://203.0.113.80 >/dev/null || true) &
-TCPDUMP_OUT="$(nsenter -t "$SEN_PID" -n timeout 10 tcpdump -ni mon0p -c 4 -e 2>&1 || true)"
+docker exec staff sh -c 'command -v curl >/dev/null 2>&1' || fail "curl tidak tersedia di container staff (rebuild image dengan: sudo bash infra/up.sh)"
+(
+  sleep 1
+  docker exec staff curl -sf --max-time 3 http://172.16.10.10 >/dev/null || echo "[WARN] staff -> web gagal saat capture tcpdump" >&2
+  docker exec staff curl -sf --max-time 3 http://203.0.113.80 >/dev/null || echo "[WARN] staff -> inet gagal saat capture tcpdump" >&2
+) &
+TCPDUMP_OUT="$(nsenter -t "$SEN_PID" -n timeout 10 tcpdump -ni mon0p -l -c 4 -e 2>&1 || true)"
 echo "$TCPDUMP_OUT" | grep -qiE '([0-9a-f]{2}:){5}[0-9a-f]{2} > ([0-9a-f]{2}:){5}[0-9a-f]{2}' || {
   echo "$TCPDUMP_OUT"
   fail "Header MAC Ethernet tidak terlihat di mon0p (indikasi SLL atau tidak ada paket)"

@@ -99,6 +99,7 @@ sudo dmesg | grep FW-DROP
 - `../docker-compose.yml` — definisi 6 network (`internet`, `transit`, `office`, `dmz`, `data`, `mgmt`) + `edge`, `rtr`, `sensor`, `ntopng`, dan host lab.
 - `Dockerfile.router` — image Alpine dengan `nftables`, `iproute2` (`tc`), `tcpdump`, dan `iputils` untuk `edge` dan `rtr`.
 - `Dockerfile.sensor` — image `zeek/zeek` dengan `tcpdump` dan package FoxIO `ja4`.
+- `Dockerfile.host` — image Alpine dengan tool lab (`curl`, `iperf3`, `dnsmasq`, `socat`, `nmap`, `netcat-openbsd`, `bind-tools`, `python3`) agar container siap tanpa `apk add` saat runtime.
 - `firewall.nft` — aturan `nftables` *default-deny* (`table inet fw`) untuk `rtr`.
 - `edge.nft` — aturan SNAT + DNAT demo (`table ip nat`) untuk `edge`.
 - `up.sh` — skrip orkestrasi tunggal (compose → `veth` `mon0/mon0p` → `tc mirred` → `nft`).
