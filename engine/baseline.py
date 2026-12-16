@@ -1,6 +1,11 @@
 import math
+import time
 
 from . import store
+
+
+class BaselineFrozen(Exception):
+    pass
 
 
 def percentile(values, pct):
@@ -11,7 +16,24 @@ def percentile(values, pct):
     return float(ordered[idx])
 
 
-def build(conn):
+def is_frozen(conn):
+    return store.get_meta(conn, "frozen") == "1"
+
+
+def build(conn, freeze=False, force=False):
+    """Learn per-(src, dst, port) upload stats and the known MAC list.
+
+    Without ``freeze`` this is a preview that can be rebuilt at will. Once frozen,
+    the baseline is the reference for detection and is only replaced with
+    ``force``: re-freezing after the cards have run would absorb the attack
+    traffic into "normal" and hide it.
+    """
+    if is_frozen(conn) and not force:
+        raise BaselineFrozen(
+            f"baseline already frozen at {store.get_meta(conn, 'frozen_at')}; "
+            "pass --force to rebuild it (this learns every flow ingested so far)"
+        )
+
     conn.execute("DELETE FROM baseline_stats")
     conn.execute("DELETE FROM known_macs")
 
@@ -31,15 +53,22 @@ def build(conn):
         )
 
     macs = conn.execute(
-        "SELECT DISTINCT src_mac FROM flows WHERE src_mac IS NOT NULL AND src_mac <> ''"
+        "SELECT DISTINCT lower(src_mac) FROM flows WHERE src_mac IS NOT NULL AND src_mac <> ''"
     ).fetchall()
     for (mac,) in macs:
         conn.execute("INSERT OR IGNORE INTO known_macs VALUES (?)", (mac,))
 
+    if freeze:
+        # Everything up to the newest event seen now is learning data; detection
+        # only looks at traffic after this point.
+        last_ts = conn.execute(
+            "SELECT max(ts) FROM (SELECT ts FROM flows UNION ALL SELECT ts FROM dns)"
+        ).fetchone()[0] or 0.0
+        store.set_meta(conn, "freeze_ts", repr(float(last_ts)))
+        store.set_meta(conn, "frozen_at", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
+        store.set_meta(conn, "frozen", "1")
+    else:
+        conn.execute("DELETE FROM meta WHERE key IN ('frozen', 'freeze_ts', 'frozen_at')")
+
     conn.commit()
-    store.set_meta(conn, "frozen", "1")
-    return {"pairs": len(groups), "macs": len(macs)}
-
-
-def is_frozen(conn):
-    return store.get_meta(conn, "frozen") == "1"
+    return {"pairs": len(groups), "macs": len(macs), "flows": len(rows)}

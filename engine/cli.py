@@ -1,5 +1,6 @@
 import argparse
 import json
+import sys
 
 from . import baseline, detect, store
 
@@ -13,8 +14,17 @@ def cmd_ingest(args):
 
 def cmd_baseline(args):
     conn = store.connect(args.db)
-    result = baseline.build(conn)
-    print(f"baseline pairs={result['pairs']} macs={result['macs']} frozen={baseline.is_frozen(conn)}")
+    if args.force and baseline.is_frozen(conn):
+        print("warning: replacing a frozen baseline; any attack traffic already "
+              "ingested becomes part of normal", file=sys.stderr)
+    try:
+        result = baseline.build(conn, freeze=args.freeze, force=args.force)
+    except baseline.BaselineFrozen as exc:
+        raise SystemExit(f"refused: {exc}") from exc
+    print(f"baseline flows={result['flows']} pairs={result['pairs']} macs={result['macs']} "
+          f"frozen={baseline.is_frozen(conn)}")
+    if not args.freeze:
+        print("preview only; run `baseline --freeze` to lock it before detection")
 
 
 def cmd_detect(args):
@@ -47,7 +57,10 @@ def build_parser():
     p_ingest.set_defaults(func=cmd_ingest)
 
     p_base = sub.add_parser("baseline")
-    p_base.add_argument("--freeze", action="store_true")
+    p_base.add_argument("--freeze", action="store_true",
+                        help="lock the baseline; detection only runs on a frozen baseline")
+    p_base.add_argument("--force", action="store_true",
+                        help="rebuild even if a baseline is already frozen")
     p_base.set_defaults(func=cmd_baseline)
 
     p_detect = sub.add_parser("detect")
