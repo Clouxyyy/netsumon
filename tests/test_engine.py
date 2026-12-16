@@ -100,6 +100,47 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(detect.base_domain("ac.id"), "ac.id")
         self.assertEqual(detect.base_domain("localhost"), "localhost")
 
+    def test_parse_conn_tolerates_zeek_dash_values(self):
+        parsed = store.parse_conn({"ts": "-", "duration": "-", "orig_bytes": "-"})
+        self.assertEqual(parsed[0], 0.0)
+        self.assertEqual(parsed[7], 0.0)
+        self.assertEqual(parsed[8], 0)
+
+    def test_ingest_skips_router_sources(self):
+        path = os.path.join(self.tmp.name, "router.log")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write('{"ts":1,"uid":"r1","id.orig_h":"10.10.4.2","id.resp_h":"8.8.8.8","id.resp_p":53,"orig_bytes":10}\n')
+            handle.write('{"ts":2,"uid":"r2","id.orig_h":"10.0.0.10","id.resp_h":"8.8.8.8","id.resp_p":53,"orig_bytes":10}\n')
+        result = store.ingest(self.conn, conn_path=path)
+        self.assertEqual(result["flows"], 1)
+        self.assertEqual(result["ignored"], 1)
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM flows").fetchone()[0], 1)
+
+    def test_force_without_freeze_is_refused(self):
+        self._ingest_normal()
+        with self.assertRaises(ValueError):
+            baseline.build(self.conn, force=True)
+        self.assertFalse(baseline.is_frozen(self.conn))
+
+    def test_dedup_collapses_same_bucket(self):
+        alerts = [
+            {"rule": "beaconing", "ts": 1000.0, "src": "10.0.0.10", "dst": "198.51.100.7"},
+            {"rule": "beaconing", "ts": 1010.0, "src": "10.0.0.10", "dst": "198.51.100.7"},
+            {"rule": "beaconing", "ts": 1000.0 + config.COOLDOWN_SECONDS, "src": "10.0.0.10", "dst": "198.51.100.7"},
+        ]
+        unique = detect.dedup(alerts)
+        self.assertEqual(len(unique), 2)
+
+    def test_night_upload_ignores_work_hours(self):
+        from datetime import datetime
+        day = datetime(2026, 12, 16, 10, 0, tzinfo=config.TIMEZONE).timestamp()
+        night = datetime(2026, 12, 16, 2, 0, tzinfo=config.TIMEZONE).timestamp()
+        self._insert_flow(day, "d1", "10.0.0.10", "203.0.113.9", 443, 60_000_000, "aa:aa:aa:aa:aa:01")
+        self._insert_flow(night, "n1", "10.0.0.10", "203.0.113.9", 443, 60_000_000, "aa:aa:aa:aa:aa:01")
+        alerts = detect.detect_night_upload(self.conn, {}, 0.0)
+        self.assertEqual(len(alerts), 1)
+        self.assertAlmostEqual(alerts[0]["ts"], night, places=3)
+
     def test_sample_traffic_yields_four_alerts(self):
         self._ingest_normal()
         baseline.build(self.conn, freeze=True)
