@@ -42,10 +42,11 @@ jobs:
       - name: Detect and assert 4 alerts
         run: |
           set -euo pipefail
-          out="$(python -m engine.cli --db "$RUNNER_TEMP/netsumon.sqlite" detect)"
+          out="$(python -m engine.cli --db "$RUNNER_TEMP/netsumon.sqlite" detect --out "$RUNNER_TEMP/alerts.jsonl")"
           echo "$out"
           echo "$out" | grep -q "total alerts=4" || { echo "FAIL: expected 4 alerts"; exit 1; }
           for rule in night_upload dns_smuggling beaconing new_device; do
             echo "$out" | grep -q "$rule" || { echo "FAIL: missing rule $rule"; exit 1; }
           done
+          python tools/validate_alerts.py "$RUNNER_TEMP/alerts.jsonl"
           echo "OK: 4 alerts, semua kartu terdeteksi"

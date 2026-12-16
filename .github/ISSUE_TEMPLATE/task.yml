@@ -1,0 +1,69 @@
+name: Task
+description: Satu unit kerja untuk Network Flow Watch
+title: "[module] "
+labels: ["task"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - infra (M1)
+        - sensor (M2)
+        - engine (M3)
+        - siem (M4)
+        - threat-intel (M5)
+        - tests/docs (M6)
+        - integration
+    validations:
+      required: true
+
+  - type: input
+    id: owner
+    attributes:
+      label: Owner
+      description: Satu orang saja (handle GitHub)
+      placeholder: "@username"
+    validations:
+      required: true
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: Apa yang harus selesai, dalam 1-2 kalimat
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checklist yang bisa diverifikasi
+      value: |
+        - [ ] 
+        - [ ] 
+        - [ ] 
+    validations:
+      required: true
+
+  - type: input
+    id: files
+    attributes:
+      label: Files / area
+      placeholder: engine/detect.py, docs/security-policy.md
+    validations:
+      required: false
+
+  - type: dropdown
+    id: milestone
+    attributes:
+      label: Target
+      options:
+        - Senin (setup)
+        - Selasa (build)
+        - Rabu (integrasi)
+        - Kamis (freeze)
+        - Jumat (demo)
+    validations:
+      required: true

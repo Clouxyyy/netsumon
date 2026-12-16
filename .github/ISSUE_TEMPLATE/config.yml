@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Panduan proyek
+    url: https://github.com/Clouxyyy/netsumon/blob/main/docs/panduan_lengkap_final_project_network_flow_watch.md
+    about: Baca dulu sebelum membuka issue.
+  - name: Pembagian tugas
+    url: https://github.com/Clouxyyy/netsumon/blob/main/docs/pembagian_tugas.md
+    about: Siapa mengerjakan apa dan rating kesulitan.
