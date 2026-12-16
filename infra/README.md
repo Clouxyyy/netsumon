@@ -74,28 +74,36 @@ Portal → VM → Stop (Deallocate) → tunggu status "Stopped (deallocated)"
 
 ### Cek dari dalam VM
 ```bash
-chronyc tracking          # NTP sinkron
-df -h                     # sisa disk
-docker compose ps         # service jalan
-ip -4 addr                # IP zona
+sudo bash infra/up.sh       # bangun container v2 + pasang veth mon0/mon0p + tc mirred + nftables
+sudo bash infra/verify.sh   # verifikasi 7 tahap (mgmt isolation, non-SLL MAC, pre-NAT, FW-DROP)
+chronyc tracking            # NTP sinkron
+df -h                       # sisa disk
+docker compose ps           # service jalan
+docker exec rtr nft list ruleset
+sudo dmesg | grep FW-DROP
 ```
 
 ---
 
-## 4. Checklist M1
+## 4. Checklist M1 (Arsitektur v2)
 
-- [ ] VM `B2s` (plain Ubuntu) dibuat; IP publik + cara Stop/Deallocate dicatat.
-- [ ] SSH key dipakai (bukan password).
-- [ ] `docker compose up -d` berhasil di VM.
-- [ ] Container `router` meneruskan trafik (`net.ipv4.ip_forward=1` + NAT).
-- [ ] Tes: `staff` bisa ping `web` (lintas zona) — lampirkan output.
-- [ ] NTP aktif (`chronyc tracking`).
+- [x] VM `B2s` (plain Ubuntu) dibuat; IP publik + cara Stop/Deallocate dicatat.
+- [x] SSH key dipakai (bukan password).
+- [x] NTP aktif (`chronyc tracking`).
+- [ ] `sudo bash infra/up.sh` berhasil di VM (6 segmen: `internet`, `transit`, `office`, `dmz`, `data`, `mgmt`).
+- [ ] `sudo bash infra/verify.sh` lulus semua (capture `mon0p` non-SLL, `orig_l2_addr` terisi, `id.orig_h` pre-NAT, `FW-DROP` di `dmesg` + `conn.log`, segmen `mgmt` terisolasi).
 - [ ] Deallocate diuji sekali dan status terkonfirmasi "Stopped (deallocated)".
 
 ## 5. File di folder ini
 
-- `../docker-compose.yml` — definisi 4 network + service (kerangka, lengkapi).
-- `notes.md` — catatan mekanisme sensor & blind spot (buat sendiri).
+- `../docker-compose.yml` — definisi 6 network (`internet`, `transit`, `office`, `dmz`, `data`, `mgmt`) + `edge`, `rtr`, `sensor`, `ntopng`, dan host lab.
+- `Dockerfile.router` — image Alpine dengan `nftables`, `iproute2` (`tc`), `tcpdump`, dan `iputils` untuk `edge` dan `rtr`.
+- `Dockerfile.sensor` — image `zeek/zeek` dengan `tcpdump` dan package FoxIO `ja4`.
+- `firewall.nft` — aturan `nftables` *default-deny* (`table inet fw`) untuk `rtr`.
+- `edge.nft` — aturan SNAT + DNAT demo (`table ip nat`) untuk `edge`.
+- `up.sh` — skrip orkestrasi tunggal (compose → `veth` `mon0/mon0p` → `tc mirred` → `nft`).
+- `verify.sh` — skrip verifikasi otomatis (isolasi `mgmt`, non-SLL, pre-NAT, `FW-DROP`).
+- `notes.md` — catatan mekanisme sensor *out-of-band*, firewall, dan blind spot intra-zona.
 
 ## 6. Catatan penting
 

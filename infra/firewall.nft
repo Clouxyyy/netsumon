@@ -1,0 +1,47 @@
+flush ruleset
+
+# Kebijakan firewall rtr (arsitektur v2)
+# Sumber aturan: policy/zones.yaml
+# Aturan memakai subnet (bukan nama interface eth*) karena urutan eth* Docker tidak deterministik.
+
+table inet fw {
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+
+    # office (192.168.10.0/24)
+    ip saddr 192.168.10.0/24 ip daddr 172.16.10.0/24 tcp dport { 53, 80, 443 } accept
+    ip saddr 192.168.10.0/24 ip daddr 172.16.10.0/24 udp dport 53 accept
+    ip saddr 192.168.10.0/24 ip daddr 172.16.20.0/24 tcp dport 5432 accept
+    ip saddr 192.168.10.0/24 ip daddr 203.0.113.0/24 accept
+
+    # dmz (172.16.10.0/24)
+    ip saddr 172.16.10.0/24 ip daddr 172.16.20.0/24 tcp dport 5432 accept
+    ip saddr 172.16.10.0/24 ip daddr 203.0.113.0/24 udp dport 53 accept
+    ip saddr 172.16.10.53 udp dport 53 accept
+
+    # internet (203.0.113.0/24) -> dmz (via DNAT edge)
+    ip saddr 203.0.113.0/24 ip daddr 172.16.10.0/24 tcp dport { 80, 443 } accept
+
+    # mgmt (10.255.255.0/24) -> semua zona diizinkan untuk operasional
+    ip saddr 10.255.255.0/24 accept
+
+    # semua trafik lain (internet->office/data, zona data->mgmt, dll) ditolak + dicatat
+    limit rate 20/second log prefix "FW-DROP " level info
+    counter drop
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    ct state established,related accept
+    iifname "lo" accept
+    ip saddr 10.255.255.0/24 accept
+    icmp type echo-request accept
+
+    limit rate 20/second log prefix "FW-IN-DROP " level info
+    counter drop
+  }
+}

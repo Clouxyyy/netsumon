@@ -1,0 +1,24 @@
+flush ruleset
+
+# Kebijakan NAT di container edge (arsitektur v2)
+# Memisahkan NAT dari rtr agar mirror di ingress rtr melihat IP asli pra-NAT.
+
+table ip nat {
+  chain prerouting {
+    type nat hook prerouting priority dstnat; policy accept;
+
+    # DNAT layanan DMZ (hanya untuk trafik masuk dari segmen internet)
+    ip saddr 203.0.113.0/24 ip daddr 203.0.113.1 tcp dport 80  dnat to 172.16.10.10:80
+    ip saddr 203.0.113.0/24 ip daddr 203.0.113.1 tcp dport 443 dnat to 172.16.10.10:443
+    ip saddr 203.0.113.0/24 ip daddr 203.0.113.1 udp dport 53  dnat to 172.16.10.53:53
+    # Port lain di VIP publik (mis. scan :22) diteruskan ke DMZ agar dievaluasi & di-drop oleh rtr (FW-DROP)
+    ip saddr 203.0.113.0/24 ip daddr 203.0.113.1 tcp dport 22  dnat to 172.16.10.10:22
+  }
+
+  chain postrouting {
+    type nat hook postrouting priority srcnat; policy accept;
+
+    # SNAT semua trafik internal yang keluar melalui edge
+    ip saddr != 203.0.113.0/24 oifname != "lo" masquerade
+  }
+}

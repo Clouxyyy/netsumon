@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 920" width="1400" height="920">
+  <defs>
+    <style>
+      .title { font: 700 24px 'Segoe UI', Roboto, Arial, sans-serif; fill: #0f172a; }
+      .subtitle { font: 400 14px 'Segoe UI', Roboto, Arial, sans-serif; fill: #475569; }
+      .zone-title { font: 700 14px 'Segoe UI', Roboto, Arial, sans-serif; fill: #0f172a; }
+      .zone-sub { font: 600 12px 'Consolas', 'Courier New', monospace; fill: #334155; }
+      .box-title { font: 700 13px 'Segoe UI', Roboto, Arial, sans-serif; fill: #0f172a; }
+      .box-text { font: 400 11.5px 'Segoe UI', Roboto, Arial, sans-serif; fill: #334155; }
+      .mono { font: 600 11.5px 'Consolas', 'Courier New', monospace; fill: #1e293b; }
+      .badge-text { font: 700 11px 'Segoe UI', Roboto, Arial, sans-serif; }
+      .arrow-label { font: 600 11px 'Segoe UI', Roboto, Arial, sans-serif; fill: #1e293b; }
+      .legend-title { font: 700 13px 'Segoe UI', Roboto, Arial, sans-serif; fill: #0f172a; }
+      .legend-text { font: 400 12px 'Segoe UI', Roboto, Arial, sans-serif; fill: #334155; }
+    </style>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#ea580c"/>
+    </marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0d9488"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1400" height="920" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <text x="40" y="46" class="title">Arsitektur Network Flow Watch — Versi 1 (Desain Awal / MVP)</text>
+  <text x="40" y="70" class="subtitle">Sumber: docs/arsitektur.md · 4 Zona Docker Bridge + Router NAT + Zeek Share Netns (-i any) + Tidak Ada Firewall</text>
+
+  <!-- Status pill -->
+  <rect x="1110" y="26" width="250" height="36" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="1235" y="49" text-anchor="middle" class="badge-text" fill="#92400e">V1: SHARED NETNS · NO FIREWALL</text>
+
+  <!-- VM Outer Container -->
+  <rect x="40" y="92" width="1320" height="638" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="8 5"/>
+  <text x="60" y="118" class="box-title" fill="#475569">Azure VM (Ubuntu, Docker Engine) — 4 Custom Bridge Networks (Gateway Docker: 10.10.x.1)</text>
+
+  <!-- ZONE 1: INTERNET -->
+  <rect x="70" y="140" width="320" height="150" rx="10" fill="#fff1f2" stroke="#fda4af" stroke-width="2"/>
+  <text x="86" y="164" class="zone-title">Zona: internet</text>
+  <text x="86" y="182" class="zone-sub">10.10.1.0/24 · Docker gw .1</text>
+  <rect x="86" y="196" width="288" height="78" rx="8" fill="#ffffff" stroke="#fb7185" stroke-width="1.5"/>
+  <text x="102" y="218" class="box-title">sink (alpine)</text>
+  <text x="102" y="236" class="mono">IP: 10.10.1.10 · gw: 10.10.1.2</text>
+  <text x="102" y="254" class="box-text">Ports: :80, :443 (socat), :5201 (iperf3)</text>
+
+  <!-- ZONE 2: DMZ -->
+  <rect x="70" y="315" width="320" height="150" rx="10" fill="#fff7ed" stroke="#fdba74" stroke-width="2"/>
+  <text x="86" y="339" class="zone-title">Zona: dmz</text>
+  <text x="86" y="357" class="zone-sub">10.10.2.0/24 · Docker gw .1</text>
+  <rect x="86" y="371" width="288" height="78" rx="8" fill="#ffffff" stroke="#fb923c" stroke-width="1.5"/>
+  <text x="102" y="393" class="box-title">web (nginx:alpine)</text>
+  <text x="102" y="411" class="mono">IP: 10.10.2.10 · gw: 10.10.2.2</text>
+  <text x="102" y="429" class="box-text">Layanan Web DMZ :80</text>
+
+  <!-- ZONE 3: DATA -->
+  <rect x="70" y="490" width="320" height="150" rx="10" fill="#fefce8" stroke="#fde047" stroke-width="2"/>
+  <text x="86" y="514" class="zone-title">Zona: data</text>
+  <text x="86" y="532" class="zone-sub">10.10.3.0/24 · Docker gw .1</text>
+  <rect x="86" y="546" width="288" height="78" rx="8" fill="#ffffff" stroke="#eab308" stroke-width="1.5"/>
+  <text x="102" y="568" class="box-title">db (postgres:16-alpine)</text>
+  <text x="102" y="586" class="mono">IP: 10.10.3.10 · gw: 10.10.3.2</text>
+  <text x="102" y="604" class="box-text">Database :5432</text>
+
+  <!-- ZONE 4: OFFICE -->
+  <rect x="920" y="140" width="410" height="235" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="2"/>
+  <text x="936" y="164" class="zone-title">Zona: office (Klien + Monitoring UI bercampur)</text>
+  <text x="936" y="182" class="zone-sub">10.10.4.0/24 · Docker gw .1</text>
+
+  <rect x="936" y="196" width="378" height="76" rx="8" fill="#ffffff" stroke="#60a5fa" stroke-width="1.5"/>
+  <text x="952" y="218" class="box-title">staff (alpine:3.20)</text>
+  <text x="952" y="236" class="mono">IP: 10.10.4.10 · gw: 10.10.4.2 · DNS: 8.8.8.8</text>
+  <text x="952" y="254" class="box-text">Simulasi normal &amp; kartu serangan (curl, iperf3, dig)</text>
+
+  <rect x="936" y="284" width="378" height="74" rx="8" fill="#ffffff" stroke="#60a5fa" stroke-width="1.5"/>
+  <text x="952" y="306" class="box-title">ntopng (ntop/ntopng)</text>
+  <text x="952" y="324" class="mono">IP: 10.10.4.11 · Port: 3000:3000</text>
+  <text x="952" y="342" class="box-text">Berada di zona office (belum ada segmen mgmt terpisah)</text>
+
+  <!-- CENTER: ROUTER + ZEEK SHARED NETNS -->
+  <rect x="470" y="140" width="370" height="360" rx="12" fill="#f1f5f9" stroke="#334155" stroke-width="2.5"/>
+  <text x="490" y="168" class="zone-title">Choke Point: Shared Network Namespace</text>
+  <text x="490" y="186" class="box-text">zeek memakai network_mode: "service:router"</text>
+
+  <!-- Router inner box -->
+  <rect x="490" y="202" width="330" height="128" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.8"/>
+  <text x="506" y="224" class="box-title">router (alpine:3.20 · privileged: true)</text>
+  <text x="506" y="244" class="mono">eth0..eth3: 10.10.1.2 / .2.2 / .3.2 / .4.2</text>
+  <text x="506" y="262" class="box-text">• net.ipv4.ip_forward = 1 (default route via 10.10.1.1)</text>
+  <text x="506" y="280" class="box-text">• iptables POSTROUTING MASQUERADE (NAT keluar)</text>
+  <text x="506" y="298" class="badge-text" fill="#b91c1c">• TIDAK ADA FIREWALL (semua antar-zona diizinkan)</text>
+
+  <!-- Shared netns link -->
+  <line x1="655" y1="330" x2="655" y2="358" stroke="#dc2626" stroke-width="2" stroke-dasharray="4 3"/>
+  <rect x="572" y="335" width="166" height="20" rx="4" fill="#fee2e2" stroke="#ef4444" stroke-width="1"/>
+  <text x="655" y="349" text-anchor="middle" class="badge-text" fill="#991b1b">berbagi netns &amp; PID</text>
+
+  <!-- Zeek inner box -->
+  <rect x="490" y="362" width="330" height="120" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+  <text x="506" y="384" class="box-title">zeek (zeek/zeek:latest · tanpa IP sendiri)</text>
+  <text x="506" y="404" class="mono">Cmd: zeek -C -i any /sensor/local.zeek</text>
+  <text x="506" y="422" class="box-text">• Menangkap semua interface eth0..eth3 sekaligus</text>
+  <text x="506" y="440" class="badge-text" fill="#b45309">⚠ Header SLL (-i any) → orig_l2_addr berisiko hilang</text>
+  <text x="506" y="458" class="badge-text" fill="#b45309">⚠ Trafik NAT keluar tercatat 2x (pre &amp; post-NAT)</text>
+
+  <!-- PIPELINE & ANALYTICS BOX -->
+  <rect x="470" y="528" width="860" height="178" rx="12" fill="#f0fdfa" stroke="#14b8a6" stroke-width="2"/>
+  <text x="490" y="554" class="zone-title">Pipeline Analitik &amp; Deteksi (Belum Terisolasi di Segmen mgmt)</text>
+
+  <!-- Step 1: Logs -->
+  <rect x="490" y="572" width="175" height="110" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="504" y="594" class="box-title">1. Sensor Logs (M2)</text>
+  <text x="504" y="614" class="mono">./sensor/logs/</text>
+  <text x="504" y="632" class="box-text">• conn.log (JSON)</text>
+  <text x="504" y="648" class="box-text">• dns.log (JSON)</text>
+  <text x="504" y="666" class="badge-text" fill="#b45309">Ada salinan src 10.10.x.2</text>
+
+  <!-- Step 2: Engine -->
+  <rect x="700" y="572" width="230" height="110" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="714" y="594" class="box-title">2. Anomaly Engine (M3)</text>
+  <text x="714" y="612" class="box-text">• Ingest → SQLite (flows, dns)</text>
+  <text x="714" y="628" class="mono">• Filter: IGNORE_SRC_IPS</text>
+  <text x="714" y="644" class="box-text">• baseline --freeze (p95 + MAC)</text>
+  <text x="714" y="660" class="box-text">• 4 detektor + dedup 15 menit</text>
+
+  <!-- Step 3: Alerts & TI -->
+  <rect x="965" y="572" width="170" height="110" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="979" y="594" class="box-title">3. Alerts &amp; TI (M5)</text>
+  <text x="979" y="614" class="mono">alerts.jsonl</text>
+  <text x="979" y="632" class="box-text">• Enrich OTX/AbuseIPDB</text>
+  <text x="979" y="648" class="box-text">• Pemetaan MITRE ATT&amp;CK</text>
+  <text x="979" y="666" class="box-text">• T1041/T1048/T1071/T1200</text>
+
+  <!-- Step 4: Dashboard & Report -->
+  <rect x="1165" y="572" width="148" height="110" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.5"/>
+  <text x="1177" y="594" class="box-title">4. Output (M4/M6)</text>
+  <text x="1177" y="616" class="box-text">• Dashboard &amp; Triage</text>
+  <text x="1177" y="634" class="box-text">• Verdict TP/FP</text>
+  <text x="1177" y="652" class="box-text">• Laporan PDF</text>
+  <text x="1177" y="668" class="box-text">  + Bukti Log</text>
+
+  <!-- ARROWS BETWEEN ZONES AND ROUTER -->
+  <!-- Internet <-> Router -->
+  <line x1="390" y1="225" x2="468" y2="225" stroke="#ea580c" stroke-width="2.2" marker-end="url(#arrow-orange)" marker-start="url(#arrow-orange)"/>
+  <rect x="396" y="203" width="66" height="18" rx="3" fill="#fff7ed"/>
+  <text x="429" y="216" text-anchor="middle" class="arrow-label" fill="#c2410c">NAT eth0</text>
+
+  <!-- DMZ <-> Router -->
+  <path d="M 390 395 L 430 395 L 430 265 L 468 265" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrow-blue)" marker-start="url(#arrow-blue)"/>
+  <text x="404" y="387" class="arrow-label" fill="#1d4ed8">eth3</text>
+
+  <!-- Data <-> Router -->
+  <path d="M 390 565 L 448 565 L 448 295 L 468 295" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrow-blue)" marker-start="url(#arrow-blue)"/>
+  <text x="404" y="557" class="arrow-label" fill="#1d4ed8">eth2</text>
+
+  <!-- Office <-> Router -->
+  <line x1="920" y1="245" x2="842" y2="245" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrow-blue)" marker-start="url(#arrow-blue)"/>
+  <rect x="852" y="223" width="58" height="18" rx="3" fill="#eff6ff"/>
+  <text x="881" y="236" text-anchor="middle" class="arrow-label" fill="#1d4ed8">eth1</text>
+
+  <!-- Zeek -> Sensor Logs -->
+  <path d="M 565 482 L 565 570" fill="none" stroke="#0d9488" stroke-width="2.2" marker-end="url(#arrow-teal)"/>
+  <rect x="572" y="502" width="110" height="18" rx="3" fill="#f0fdfa"/>
+  <text x="627" y="515" text-anchor="middle" class="arrow-label" fill="#0f766e">tulis JSON log</text>
+
+  <!-- Pipeline arrows -->
+  <line x1="665" y1="627" x2="698" y2="627" stroke="#0d9488" stroke-width="2" marker-end="url(#arrow-teal)"/>
+  <line x1="930" y1="627" x2="963" y2="627" stroke="#0d9488" stroke-width="2" marker-end="url(#arrow-teal)"/>
+  <line x1="1135" y1="627" x2="1163" y2="627" stroke="#0d9488" stroke-width="2" marker-end="url(#arrow-teal)"/>
+
+  <!-- LIMITATIONS & BLIND SPOTS FOOTER PANEL -->
+  <rect x="40" y="750" width="1320" height="142" rx="12" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.8"/>
+  <text x="60" y="778" class="legend-title" fill="#92400e">Ringkasan Karakteristik &amp; Batasan Kritis Arsitektur v1</text>
+
+  <text x="60" y="804" class="legend-text">1. <tspan font-weight="700">Duplikasi NAT (2x Flow):</tspan> Karena router juga melakukan MASQUERADE, Zeek melihat trafik keluar 2 kali (pre-NAT 10.10.4.10 &amp; post-NAT 10.10.1.2).</text>
+  <text x="60" y="826" class="legend-text">2. <tspan font-weight="700">Hilangnya MAC Asli (SLL):</tspan> Parameter <tspan class="mono">zeek -i any</tspan> membungkus paket dengan Linux SLL header; field <tspan class="mono">orig_l2_addr</tspan> berisiko kosong untuk aturan <tspan class="mono">new_device</tspan>.</text>
+  <text x="60" y="848" class="legend-text">3. <tspan font-weight="700">Tanpa Firewall &amp; Tanpa Segmen Manajemen:</tspan> Tidak ada aturan <tspan class="mono">default-deny</tspan> maupun <tspan class="mono">FW-DROP</tspan>; <tspan class="mono">ntopng</tspan> berada di zona office, dan DNS memakai <tspan class="mono">8.8.8.8</tspan>.</text>
+  <text x="60" y="870" class="legend-text">4. <tspan font-weight="700">Blind Spot Intra-Zona &amp; Keunggulan Setup:</tspan> Trafik sesama container di satu bridge tidak melewati router; unggul karena simpel (cukup <tspan class="mono">docker compose up -d</tspan>).</text>
+</svg>
