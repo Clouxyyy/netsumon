@@ -23,8 +23,11 @@ def entropy(text):
 
 
 def base_domain(query):
-    labels = [part for part in query.split(".") if part]
-    return ".".join(labels[-2:]) if len(labels) >= 2 else query
+    labels = [part for part in query.lower().rstrip(".").split(".") if part]
+    if len(labels) < 2:
+        return query.lower().rstrip(".")
+    keep = 3 if ".".join(labels[-2:]) in config.MULTI_LABEL_SUFFIXES else 2
+    return ".".join(labels[-keep:])
 
 
 def local_time(ts):
