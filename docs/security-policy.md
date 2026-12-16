@@ -23,13 +23,16 @@ sighting only. A second `detect` on the same data returns the same alerts (no gr
 
 | Zone | Subnet | Key hosts |
 | :--- | :--- | :--- |
-| internet | `10.10.1.0/24` | router `.2`, zeek `.3` |
-| dmz | `10.10.2.0/24` | router `.2`, zeek `.3`, web `.10` |
-| data | `10.10.3.0/24` | router `.2`, zeek `.3`, db `.10` |
-| office | `10.10.4.0/24` | router `.2`, zeek `.3`, staff `.10` |
+| internet | `203.0.113.0/24` | edge `.1`, attacker `.66`, inet `.80`, ext `.81` |
+| transit | `10.255.0.0/29` | rtr `.1`, edge `.2` |
+| office | `192.168.10.0/24` | rtr `.1`, staff `.10` |
+| dmz | `172.16.10.0/24` | rtr `.1`, web `.10`, dns `.53` |
+| data | `172.16.20.0/24` | rtr `.1`, db `.10` |
+| mgmt | `10.255.255.0/24` | rtr `.2`, sensor `.10`, ntopng `.21` |
 
 Hours are evaluated in `Asia/Jakarta` (`NETSUMON_TZ`), regardless of the host clock (the
-VM and CI run in UTC). Router source IPs `10.10.1.2`-`10.10.4.2` are skipped on ingest.
+VM and CI run in UTC). Arsitektur v2 menangkap trafik **sebelum** NAT di `rtr`, jadi
+tidak ada salinan post-NAT; `NETSUMON_IGNORE_SRC_IPS` boleh dikosongkan.
 
 ## Expected result
 

@@ -1,51 +1,161 @@
 name: netsumon
 
+# Arsitektur v2 — lihat docs/arsitektur-v2.md.
+# Start: `docker compose up -d` lalu `sudo infra/up.sh` (membuat veth + tc mirror).
+# Verifikasi: `sudo infra/verify.sh`.
+
 services:
-  router:
+  # NAT + DNAT demo. Tidak ada firewall stateful di sini.
+  edge:
     image: alpine:3.20
-    container_name: router
+    container_name: edge
     privileged: true
     restart: unless-stopped
+    sysctls:
+      net.ipv4.ip_forward: "1"
     command: >
-      sh -c "apk add --no-cache iptables tcpdump || true;
-             sysctl -w net.ipv4.ip_forward=1 || true;
-             GW_IF=$(ip -o -4 addr show | awk '/10\.10\.1\./ {print $2; exit}');
-             [ -n \"$GW_IF\" ] && ip route replace default via 10.10.1.1 dev \"$GW_IF\" || true;
-             iptables -t nat -C POSTROUTING -s 10.10.0.0/16 ! -d 10.10.0.0/16 -j MASQUERADE 2>/dev/null ||
-             iptables -t nat -A POSTROUTING -s 10.10.0.0/16 ! -d 10.10.0.0/16 -j MASQUERADE;
+      sh -c "apk add --no-cache nftables iproute2 >/dev/null &&
+             ip route replace 192.168.10.0/24 via 10.255.0.1 &&
+             ip route replace 172.16.10.0/24 via 10.255.0.1 &&
+             ip route replace 172.16.20.0/24 via 10.255.0.1 &&
+             nft -f /infra/edge.nft &&
              exec tail -f /dev/null"
-
+    volumes:
+      - ./infra:/infra:ro
     networks:
       internet:
-        ipv4_address: 10.10.1.2
-      dmz:
-        ipv4_address: 10.10.2.2
-      data:
-        ipv4_address: 10.10.3.2
-      office:
-        ipv4_address: 10.10.4.2
+        ipv4_address: 203.0.113.1
+      transit:
+        ipv4_address: 10.255.0.2
 
-  zeek:
-    image: zeek/zeek:latest
-    container_name: zeek
-    depends_on: [router]
-    network_mode: "service:router"        # <-- TAMBAH: ikut netns router
+  # Routing antar-zona + firewall default-deny.
+  rtr:
+    image: alpine:3.20
+    container_name: rtr
+    privileged: true
+    restart: unless-stopped
+    sysctls:
+      net.ipv4.ip_forward: "1"
+      net.ipv4.conf.all.rp_filter: "0"
+    command: >
+      sh -c "apk add --no-cache nftables iproute2 tcpdump >/dev/null &&
+             ip route replace default via 10.255.0.2 &&
+             nft -f /infra/firewall.nft &&
+             exec tail -f /dev/null"
     volumes:
-      - ./sensor:/sensor
+      - ./infra:/infra:ro
+    networks:
+      transit:
+        ipv4_address: 10.255.0.1
+      office:
+        ipv4_address: 192.168.10.1
+      dmz:
+        ipv4_address: 172.16.10.1
+      data:
+        ipv4_address: 172.16.20.1
+      mgmt:
+        ipv4_address: 10.255.255.2
+
+  # Hanya capture: menunggu mon0p dibuat oleh infra/up.sh.
+  sensor:
+    image: zeek/zeek:latest
+    container_name: sensor
+    depends_on: [rtr]
+    restart: unless-stopped
+    volumes:
+      - ./sensor:/sensor:ro
       - ./sensor/logs:/logs
     working_dir: /logs
-    command: ["zeek", "-C", "-i", "any", "/sensor/local.zeek"]
+    command:
+      - sh
+      - -c
+      - >
+        while [ ! -e /sys/class/net/mon0p ]; do sleep 1; done;
+        exec zeek -C -i mon0p /sensor/local.zeek
+    ports:
+      - "3000:3000"
+    networks:
+      mgmt:
+        ipv4_address: 10.255.255.10
+
+  # Konsumen kedua mon0p (berbagi netns sensor).
+  ntopng:
+    image: ntop/ntopng:latest
+    container_name: ntopng
+    depends_on: [sensor]
+    network_mode: "service:sensor"
+    cap_add: [NET_ADMIN]
+    restart: unless-stopped
+    command: ["-i", "mon0p", "-w", "3000"]
+
+  # Sumber serangan, berada di zona internet.
+  attacker:
+    image: alpine:3.20
+    container_name: attacker
+    cap_add: [NET_ADMIN]
+    command: >
+      sh -c "apk add --no-cache nmap curl bind-tools hping3 >/dev/null &&
+             ip route replace default via 203.0.113.1 &&
+             exec tail -f /dev/null"
+    networks:
+      internet:
+        ipv4_address: 203.0.113.66
+
+  # Layanan sah di internet (good.test).
+  inet:
+    image: alpine:3.20
+    container_name: inet
+    cap_add: [NET_ADMIN]
+    command: >
+      sh -c "apk add --no-cache dnsmasq >/dev/null &&
+             mkdir -p /var/www && echo good.test > /var/www/index.html &&
+             printf 'no-resolv\naddress=/good.test/203.0.113.80\n' > /etc/dnsmasq.conf &&
+             httpd -p 80 -h /var/www &&
+             ip route replace default via 203.0.113.1 &&
+             exec dnsmasq -k"
+    networks:
+      internet:
+        ipv4_address: 203.0.113.80
+
+  # Endpoint "jahat" (evil.test) untuk beacon/exfil.
+  ext:
+    image: alpine:3.20
+    container_name: ext
+    cap_add: [NET_ADMIN]
+    command: >
+      sh -c "apk add --no-cache dnsmasq >/dev/null &&
+             mkdir -p /var/www && echo evil.test > /var/www/index.html &&
+             printf 'no-resolv\naddress=/evil.test/203.0.113.81\n' > /etc/dnsmasq.conf &&
+             httpd -p 80 -h /var/www &&
+             ip route replace default via 203.0.113.1 &&
+             exec dnsmasq -k"
+    networks:
+      internet:
+        ipv4_address: 203.0.113.81
 
   web:
     image: nginx:alpine
     container_name: web
     cap_add: [NET_ADMIN]
     command: >
-      sh -c "ip route replace default via 10.10.2.2 &&
-             exec nginx -g 'daemon off;'"
+      sh -c "ip route replace default via 172.16.10.1 && exec nginx -g 'daemon off;'"
     networks:
       dmz:
-        ipv4_address: 10.10.2.10
+        ipv4_address: 172.16.10.10
+
+  # Resolver internal: overrides lokal, sisanya diteruskan ke inet.
+  dns:
+    image: alpine:3.20
+    container_name: dns
+    cap_add: [NET_ADMIN]
+    command: >
+      sh -c "apk add --no-cache dnsmasq >/dev/null &&
+             printf 'server=203.0.113.80\naddress=/evil.test/203.0.113.81\naddress=/good.test/203.0.113.80\n' > /etc/dnsmasq.conf &&
+             ip route replace default via 172.16.10.1 &&
+             exec dnsmasq -k"
+    networks:
+      dmz:
+        ipv4_address: 172.16.10.53
 
   db:
     image: postgres:16-alpine
@@ -54,67 +164,59 @@ services:
     environment:
       POSTGRES_PASSWORD: example
     command: >
-      sh -c "ip route replace default via 10.10.3.2 &&
+      sh -c "ip route replace default via 172.16.20.1 &&
              exec docker-entrypoint.sh postgres"
     networks:
       data:
-        ipv4_address: 10.10.3.10
+        ipv4_address: 172.16.20.10
 
   staff:
     image: alpine:3.20
     container_name: staff
     cap_add: [NET_ADMIN]
-    dns: ["8.8.8.8"]          # <-- TAMBAH: lewati router, bukan 127.0.0.11
+    dns: ["172.16.10.53"]
     command: >
       sh -c "apk add --no-cache curl iperf3 bind-tools >/dev/null &&
-             ip route replace default via 10.10.4.2 &&
-             tail -f /dev/null"
+             ip route replace default via 192.168.10.1 &&
+             exec tail -f /dev/null"
     networks:
       office:
-        ipv4_address: 10.10.4.10
-
-  ntopng:
-    image: ntop/ntopng:latest
-    container_name: ntopng
-    cap_add: [NET_ADMIN]
-    command: ["-i", "eth0", "-w", "3000"]
-    ports: ["3000:3000"]
-    networks:
-      office:
-        ipv4_address: 10.10.4.11
-
-  sink:
-    image: alpine:3.20
-    container_name: sink
-    cap_add: [NET_ADMIN]
-    command: >
-      sh -c "apk add --no-cache socat iperf3 >/dev/null &&
-             ip route replace default via 10.10.1.2 &&
-             socat TCP-LISTEN:80,fork,reuseaddr OPEN:/dev/null &
-             socat TCP-LISTEN:443,fork,reuseaddr OPEN:/dev/null &
-             iperf3 -s -p 5201"
-    networks:
-      internet:
-        ipv4_address: 10.10.1.10
+        ipv4_address: 192.168.10.10
 
 networks:
   internet:
     driver: bridge
     ipam:
       config:
-        - subnet: 10.10.1.0/24
-  dmz:
+        - subnet: 203.0.113.0/24
+          gateway: 203.0.113.254
+  transit:
     driver: bridge
     ipam:
       config:
-        - subnet: 10.10.2.0/24
-  data:
-    driver: bridge
-    ipam:
-      config:
-        - subnet: 10.10.3.0/24
+        - subnet: 10.255.0.0/29
+          gateway: 10.255.0.6
   office:
     driver: bridge
     ipam:
       config:
-        - subnet: 10.10.4.0/24
+        - subnet: 192.168.10.0/24
+          gateway: 192.168.10.254
+  dmz:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.16.10.0/24
+          gateway: 172.16.10.254
+  data:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.16.20.0/24
+          gateway: 172.16.20.254
+  mgmt:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.255.255.0/24
+          gateway: 10.255.255.254

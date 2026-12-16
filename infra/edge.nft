@@ -1,0 +1,15 @@
+# edge: SNAT keluar dan DNAT demo masuk (port publik -> DMZ).
+# Tanpa firewall stateful; kebijakan ada di rtr.
+table ip nat {
+  chain prerouting {
+    type nat hook prerouting priority dstnat; policy accept;
+    ip daddr 203.0.113.1 tcp dport 80  dnat to 172.16.10.10:80
+    ip daddr 203.0.113.1 tcp dport 443 dnat to 172.16.10.10:443
+    ip daddr 203.0.113.1 udp dport 53  dnat to 172.16.10.53:53
+  }
+
+  chain postrouting {
+    type nat hook postrouting priority srcnat; policy accept;
+    ip saddr != 203.0.113.0/24 masquerade
+  }
+}

@@ -33,7 +33,7 @@ python3 -m engine.cli detect --out alerts.jsonl
 | Jendela deteksi | Hanya trafik **setelah** `freeze_ts` yang diperiksa. Data learning tidak pernah memicu alert. |
 | New device | Satu alert per MAC baru (sighting pertama), MAC dibandingkan dalam huruf kecil. |
 | Domain DNS | Suffix dua-label (`ac.id`, `co.id`, `co.uk`, ...) dipertahankan: `mail.its.ac.id` → `its.ac.id`. Tambah suffix lain via `NETSUMON_EXTRA_SUFFIXES`. |
-| Sumber diabaikan | Baris dengan `id.orig_h` di `NETSUMON_IGNORE_SRC_IPS` (default: IP router `10.10.1.2`–`10.10.4.2`) dilewati saat ingest, karena Zeek di netns router melihat paket setelah NAT dua kali. |
+| Sumber diabaikan | `NETSUMON_IGNORE_SRC_IPS` melewati baris dengan `id.orig_h` tertentu. Default masih berisi IP router v1; pada arsitektur v2 (mirror pra-NAT) variabel ini boleh dikosongkan. |
 
 ## Skema SQLite (`store.py`)
 

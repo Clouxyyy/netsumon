@@ -7,7 +7,7 @@ ke DNS lab agar tercatat di dns.log Zeek.
 import os
 import time
 
-RESOLVER = os.environ.get("DNS_RESOLVER", "10.0.0.1")
+RESOLVER = os.environ.get("DNS_RESOLVER", "172.16.10.53")
 DOMAIN = os.environ.get("SMUGGLE_DOMAIN", "evil.test")
 COUNT = int(os.environ.get("SMUGGLE_COUNT", "30"))
 

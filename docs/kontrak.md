@@ -30,13 +30,13 @@ Field yang dipakai engine:
 Contoh baris conn:
 
 ```json
-{"ts":1797390000.0,"uid":"C1797390000000","id.orig_h":"10.10.4.10","id.resp_h":"10.10.2.10","id.resp_p":80,"proto":"tcp","service":"http","duration":1.0,"orig_bytes":1200,"resp_bytes":8000,"orig_l2_addr":"aa:aa:aa:aa:aa:01"}
+{"ts":1797390000.0,"uid":"C1797390000000","id.orig_h":"192.168.10.10","id.resp_h":"172.16.10.10","id.resp_p":80,"proto":"tcp","service":"http","duration":1.0,"orig_bytes":1200,"resp_bytes":8000,"orig_l2_addr":"aa:aa:aa:aa:aa:01"}
 ```
 
 Catatan:
-- Zeek di netns router melihat paket setelah NAT juga; baris dengan sumber IP router
-  (`10.10.1.2`–`10.10.4.2`) dilewati saat ingest (`NETSUMON_IGNORE_SRC_IPS`).
-- Query DNS dari klien harus lewat router/resolver lab (bukan `127.0.0.11` Docker)
+- Arsitektur v2 menangkap trafik sebelum NAT (`tc` mirror di `rtr`, NAT di `edge`), jadi
+  IP asli terlihat dan tidak ada salinan post-NAT. `NETSUMON_IGNORE_SRC_IPS` boleh kosong.
+- Query DNS dari klien harus lewat resolver lab `172.16.10.53` (bukan `127.0.0.11` Docker)
   agar tercatat di `dns.log`.
 
 ## 3. Alert dari engine (M3 -> M4/M5/M6)
@@ -70,10 +70,12 @@ Triage note (format di dashboard/laporan): `alert | verdict | alasan | ATT&CK | 
 
 | Zona | Subnet | Host |
 | :--- | :--- | :--- |
-| internet | `10.10.1.0/24` | router `.2`, zeek `.3` |
-| dmz | `10.10.2.0/24` | router `.2`, zeek `.3`, web `.10` (:80) |
-| data | `10.10.3.0/24` | router `.2`, zeek `.3`, db `.10` (:5432) |
-| office | `10.10.4.0/24` | router `.2`, zeek `.3`, staff `.10`, ntopng `.11` (:3000) |
+| internet | `203.0.113.0/24` | edge `.1`, attacker `.66`, inet `.80`, ext `.81` |
+| transit | `10.255.0.0/29` | rtr `.1`, edge `.2` |
+| office | `192.168.10.0/24` | rtr `.1`, staff `.10` |
+| dmz | `172.16.10.0/24` | rtr `.1`, web `.10` (:80), dns `.53` |
+| data | `172.16.20.0/24` | rtr `.1`, db `.10` (:5432) |
+| mgmt | `10.255.255.0/24` | rtr `.2`, sensor `.10`, ntopng `.21` (:3000) |
 
 Peta subnet -> zona dan matriks alur yang diizinkan ada di `policy/zones.yaml`.
 
