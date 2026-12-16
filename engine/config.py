@@ -1,4 +1,5 @@
 import os
+from zoneinfo import ZoneInfo
 
 
 def _int(name, default):
@@ -8,6 +9,10 @@ def _int(name, default):
 def _float(name, default):
     return float(os.environ.get(name, default))
 
+
+# Zeek timestamps are UTC epochs. Work hours are a local-time policy, so they are
+# evaluated in this zone regardless of the host clock (Azure VMs and CI run in UTC).
+TIMEZONE = ZoneInfo(os.environ.get("NETSUMON_TZ", "Asia/Jakarta"))
 
 WORK_START = _int("WORK_START", 6)
 WORK_END = _int("WORK_END", 22)

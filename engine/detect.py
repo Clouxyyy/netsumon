@@ -27,8 +27,12 @@ def base_domain(query):
     return ".".join(labels[-2:]) if len(labels) >= 2 else query
 
 
+def local_time(ts):
+    return datetime.fromtimestamp(ts, tz=config.TIMEZONE)
+
+
 def hour_of(ts):
-    return datetime.fromtimestamp(ts).hour
+    return local_time(ts).hour
 
 
 def _baseline(conn):
@@ -139,7 +143,7 @@ def _alert(rule, ts, src, dst, port, detail):
     return {
         "rule": rule,
         "ts": float(ts),
-        "time": datetime.fromtimestamp(ts).isoformat(timespec="seconds"),
+        "time": local_time(ts).isoformat(timespec="seconds"),
         "src": src,
         "dst": dst,
         "dst_port": int(port),
