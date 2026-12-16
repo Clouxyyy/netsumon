@@ -1,132 +1,266 @@
 name: netsumon
 
+# Arsitektur v2:
+# - Data plane: internet (203.0.113.0/24) <-> edge <-> transit (10.255.0.0/29) <-> rtr <-> office/dmz/data
+# - Capture fabric out-of-band: tc mirred di ingress rtr -> veth mon0 <-> mon0p -> sensor (netns sendiri)
+# - Management plane: mgmt (10.255.255.0/24) -> rtr (.2), sensor (.10 + ntopng), [reserved: dashboard .20, engine .30]
+# Jalankan lewat `sudo bash infra/up.sh` dan verifikasi dengan `sudo bash infra/verify.sh`.
+
 services:
-  router:
-    image: alpine:3.20
-    container_name: router
+  edge:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.router
+    container_name: edge
     privileged: true
+    restart: unless-stopped
+    volumes:
+      - ./infra/edge.nft:/etc/nftables.d/edge.nft:ro
+    command:
+      - sh
+      - -c
+      - |
+        sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
+        TRANSIT_IF=$$(ip -o -4 addr show | awk '/10\.255\.0\./ {print $$2; exit}')
+        if [ -n "$$TRANSIT_IF" ]; then
+          ip route replace 192.168.10.0/24 via 10.255.0.1 dev "$$TRANSIT_IF" || true
+          ip route replace 172.16.10.0/24 via 10.255.0.1 dev "$$TRANSIT_IF" || true
+          ip route replace 172.16.20.0/24 via 10.255.0.1 dev "$$TRANSIT_IF" || true
+        fi
+        nft -f /etc/nftables.d/edge.nft || true
+        exec tail -f /dev/null
+    networks:
+      internet:
+        ipv4_address: 203.0.113.1
+      transit:
+        ipv4_address: 10.255.0.2
+
+  rtr:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.router
+    container_name: rtr
+    privileged: true
+    restart: unless-stopped
+    depends_on: [edge]
+    volumes:
+      - ./infra/firewall.nft:/etc/nftables.d/firewall.nft:ro
+    command:
+      - sh
+      - -c
+      - |
+        sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
+        TRANSIT_IF=$$(ip -o -4 addr show | awk '/10\.255\.0\./ {print $$2; exit}')
+        if [ -n "$$TRANSIT_IF" ]; then
+          ip route replace default via 10.255.0.2 dev "$$TRANSIT_IF" || true
+        fi
+        nft -f /etc/nftables.d/firewall.nft || true
+        exec tail -f /dev/null
+    networks:
+      transit:
+        ipv4_address: 10.255.0.1
+      office:
+        ipv4_address: 192.168.10.1
+      dmz:
+        ipv4_address: 172.16.10.1
+      data:
+        ipv4_address: 172.16.20.1
+      mgmt:
+        ipv4_address: 10.255.255.2
+
+  sensor:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.sensor
+    container_name: sensor
+    cap_add: [NET_ADMIN, NET_RAW]
+    restart: unless-stopped
+    ports:
+      - "3000:3000" # UI ntopng (berbagi network namespace dengan sensor)
+    volumes:
+      - ./sensor:/sensor
+      - ./sensor/logs:/logs
+    working_dir: /logs
+    entrypoint:
+      - sh
+      - -c
+      - |
+        echo "[sensor] menunggu interface monitor mon0p dari infra/up.sh ..."
+        while [ ! -d /sys/class/net/mon0p ]; do sleep 0.5; done
+        ip link set mon0p up 2>/dev/null || true
+        EXTRA_PKG=""
+        if zeek -a packages >/dev/null 2>&1; then
+          EXTRA_PKG="packages"
+        fi
+        exec zeek -C -i mon0p /sensor/local.zeek $$EXTRA_PKG
+    networks:
+      mgmt:
+        ipv4_address: 10.255.255.10
+
+  ntopng:
+    image: ntop/ntopng:latest
+    container_name: ntopng
+    depends_on: [sensor]
+    network_mode: "service:sensor"
+    cap_add: [NET_ADMIN, NET_RAW]
+    restart: unless-stopped
+    entrypoint:
+      - sh
+      - -c
+      - |
+        while [ ! -d /sys/class/net/mon0p ]; do sleep 0.5; done
+        exec ntopng -i mon0p -w 3000
+
+  dns:
+    image: alpine:3.20
+    container_name: dns
+    cap_add: [NET_ADMIN]
     restart: unless-stopped
     command:
       - sh
       - -c
       - |
-        apk add --no-cache iptables tcpdump >/dev/null 2>&1 || true
-        sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
-        GW_IF=$(ip -o -4 addr show | awk '/10\.10\.1\./ {print $2; exit}')
-        if [ -n "$$GW_IF" ]; then
-          ip route replace default via 10.10.1.1 dev "$$GW_IF" || true
-        fi
-        iptables -t nat -C POSTROUTING -s 10.10.0.0/16 ! -d 10.10.0.0/16 -j MASQUERADE 2>/dev/null || \
-        iptables -t nat -A POSTROUTING -s 10.10.0.0/16 ! -d 10.10.0.0/16 -j MASQUERADE
-        exec tail -f /dev/null
+        apk add --no-cache dnsmasq >/dev/null 2>&1 || true
+        ip route replace default via 172.16.10.1 || true
+        exec dnsmasq --no-daemon --log-queries --no-resolv \
+          --server=8.8.8.8 \
+          --address=/good.test/203.0.113.80 \
+          --address=/evil.test/203.0.113.81 \
+          --address=/web.lab/172.16.10.10 \
+          --address=/db.lab/172.16.20.10
     networks:
-      internet:
-        ipv4_address: 10.10.1.2
       dmz:
-        ipv4_address: 10.10.2.2
-      data:
-        ipv4_address: 10.10.3.2
-      office:
-        ipv4_address: 10.10.4.2
-
-  zeek:
-    image: zeek/zeek:latest
-    container_name: zeek
-    depends_on: [router]
-    network_mode: "service:router"
-    restart: unless-stopped
-    volumes:
-      - ./sensor:/sensor
-      - ./sensor/logs:/logs
-    working_dir: /logs
-    command: ["zeek", "-C", "-i", "any", "/sensor/local.zeek"]
+        ipv4_address: 172.16.10.53
 
   web:
     image: nginx:alpine
     container_name: web
     cap_add: [NET_ADMIN]
     restart: unless-stopped
+    dns: ["172.16.10.53"]
     command: >
-      sh -c "ip route replace default via 10.10.2.2 || true;
+      sh -c "ip route replace default via 172.16.10.1 || true;
              exec nginx -g 'daemon off;'"
     networks:
       dmz:
-        ipv4_address: 10.10.2.10
+        ipv4_address: 172.16.10.10
 
   db:
     image: postgres:16-alpine
     container_name: db
     cap_add: [NET_ADMIN]
     restart: unless-stopped
+    dns: ["172.16.10.53"]
     environment:
       POSTGRES_PASSWORD: example
     command: >
-      sh -c "ip route replace default via 10.10.3.2 || true;
+      sh -c "ip route replace default via 172.16.20.1 || true;
              exec docker-entrypoint.sh postgres"
     networks:
       data:
-        ipv4_address: 10.10.3.10
+        ipv4_address: 172.16.20.10
 
   staff:
     image: alpine:3.20
     container_name: staff
     cap_add: [NET_ADMIN]
     restart: unless-stopped
-    dns: ["8.8.8.8"]
+    dns: ["172.16.10.53"]
     command: >
-      sh -c "apk add --no-cache curl iperf3 bind-tools >/dev/null 2>&1 || true;
-             ip route replace default via 10.10.4.2 || true;
+      sh -c "apk add --no-cache curl iperf3 bind-tools python3 iputils >/dev/null 2>&1 || true;
+             ip route replace default via 192.168.10.1 || true;
              exec tail -f /dev/null"
     networks:
       office:
-        ipv4_address: 10.10.4.10
+        ipv4_address: 192.168.10.10
 
-  ntopng:
-    image: ntop/ntopng:latest
-    container_name: ntopng
-    cap_add: [NET_ADMIN]
-    restart: unless-stopped
-    command: ["-i", "eth0", "-w", "3000"]
-    ports: ["3000:3000"]
-    networks:
-      office:
-        ipv4_address: 10.10.4.11
-
-  sink:
+  inet:
     image: alpine:3.20
-    container_name: sink
+    container_name: inet
     cap_add: [NET_ADMIN]
     restart: unless-stopped
+    dns: ["172.16.10.53"]
+    command:
+      - sh
+      - -c
+      - |
+        apk add --no-cache socat >/dev/null 2>&1 || true
+        ip route replace default via 203.0.113.1 || true
+        socat TCP-LISTEN:80,fork,reuseaddr SYSTEM:'printf "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\ngood.test\n"' &
+        socat TCP-LISTEN:443,fork,reuseaddr OPEN:/dev/null &
+        exec tail -f /dev/null
+    networks:
+      internet:
+        ipv4_address: 203.0.113.80
+
+  ext:
+    image: alpine:3.20
+    container_name: ext
+    cap_add: [NET_ADMIN]
+    restart: unless-stopped
+    dns: ["172.16.10.53"]
+    command:
+      - sh
+      - -c
+      - |
+        apk add --no-cache socat iperf3 >/dev/null 2>&1 || true
+        ip route replace default via 203.0.113.1 || true
+        socat TCP-LISTEN:80,fork,reuseaddr SYSTEM:'printf "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nevil.test\n"' &
+        socat TCP-LISTEN:443,fork,reuseaddr OPEN:/dev/null &
+        iperf3 -s -p 5201 &
+        exec tail -f /dev/null
+    networks:
+      internet:
+        ipv4_address: 203.0.113.81
+
+  attacker:
+    image: alpine:3.20
+    container_name: attacker
+    cap_add: [NET_ADMIN]
+    restart: unless-stopped
+    dns: ["172.16.10.53"]
     command: >
-      sh -c "apk update >/dev/null 2>&1 || true;
-             apk add --no-cache socat iperf3 >/dev/null 2>&1 || true;
-             ip route replace default via 10.10.1.2 || true;
-             command -v socat >/dev/null 2>&1 && socat TCP-LISTEN:80,fork,reuseaddr OPEN:/dev/null &
-             command -v socat >/dev/null 2>&1 && socat TCP-LISTEN:443,fork,reuseaddr OPEN:/dev/null &
-             command -v iperf3 >/dev/null 2>&1 && iperf3 -s -p 5201 &
+      sh -c "apk add --no-cache nmap curl netcat-openbsd iputils >/dev/null 2>&1 || true;
+             ip route replace default via 203.0.113.1 || true;
              exec tail -f /dev/null"
     networks:
       internet:
-        ipv4_address: 10.10.1.10
+        ipv4_address: 203.0.113.66
 
 networks:
   internet:
     driver: bridge
     ipam:
       config:
-        - subnet: 10.10.1.0/24
-  dmz:
+        - subnet: 203.0.113.0/24
+          gateway: 203.0.113.254
+  transit:
     driver: bridge
     ipam:
       config:
-        - subnet: 10.10.2.0/24
-  data:
-    driver: bridge
-    ipam:
-      config:
-        - subnet: 10.10.3.0/24
+        - subnet: 10.255.0.0/29
+          gateway: 10.255.0.6
   office:
     driver: bridge
     ipam:
       config:
-        - subnet: 10.10.4.0/24
+        - subnet: 192.168.10.0/24
+          gateway: 192.168.10.254
+  dmz:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.16.10.0/24
+          gateway: 172.16.10.254
+  data:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.16.20.0/24
+          gateway: 172.16.20.254
+  mgmt:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.255.255.0/24
+          gateway: 10.255.255.254

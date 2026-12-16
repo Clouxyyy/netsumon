@@ -1,28 +1,24 @@
-# Mekanisme Sensor & Blind Spot — Network Flow Watch (M1)
+# Mekanisme Sensor, Firewall & Blind Spot — Network Flow Watch v2 (M1)
 
-## Mekanisme Sensor di Docker
+## Arsitektur Capture Out-of-Band (v2)
 
-- Topologi jaringan terdiri dari empat custom bridge network Docker (`internet`, `dmz`, `data`, `office`) yang dihubungkan oleh container `router` dengan `net.ipv4.ip_forward=1` dan aturan `MASQUERADE` (`iptables`).
-- Container `zeek` melekat ke keempat jaringan zona (`internet`, `dmz`, `data`, `office`) dan menangkap paket yang melintas pada interface jaringan yang dipantau serta menulis output log ke volume `./sensor/logs`.
-- Sinkronisasi waktu host VM dijaga oleh `chrony` (`Stratum 1`, selisih sub-mikrodetik) agar stempel waktu log konsisten lintas layanan dan mendukung analisis *beaconing* oleh engine.
+- Topologi v2 membagi jaringan menjadi **6 segmen**: `internet` (`203.0.113.0/24`), `transit` (`10.255.0.0/29`), `office` (`192.168.10.0/24`), `dmz` (`172.16.10.0/24`), `data` (`172.16.20.0/24`), dan `mgmt` (`10.255.255.0/24`). Gateway Docker digeser ke `.254` (`.6` untuk `/29`) agar `.1` dipakai oleh router/edge.
+- Peran **NAT** (`edge`) dipisahkan dari **routing + firewall** (`rtr`) dan **capture** (`sensor`).
+- `sensor` berjalan di *network namespace* (`netns`) sendiri dan hanya terhubung ke segmen `mgmt` (`10.255.255.10`), tanpa memiliki IP di zona data.
+- Pengambilan paket memakai mekanisme SPAN Linux (`tc qdisc clsact` + `tc filter ingress matchall action mirred egress mirror dev mon0`) pada seluruh interface data/transit di `rtr` (**kecuali interface `mgmt`**) menuju interface `mon0p` di `sensor` melalui pasangan `veth`.
+- Keuntungan dibanding v1:
+  1. **Tepat 1 salinan paket** di *ingress* `rtr`, **sebelum NAT** (`edge`) dan **sebelum firewall** (`nft`).
+  2. Zeek membaca satu interface Ethernet (`mon0p`), bukan `-i any` (SLL), sehingga header L2 dan `orig_l2_addr` tetap utuh.
+  3. Percobaan serangan yang ditolak `nft` (`FW-DROP`) tetap terekam di `conn.log` Zeek.
+- `ntopng` berbagi `netns` dengan `sensor` (`network_mode: service:sensor`) sehingga ikut membaca `mon0p` tanpa mirror ganda.
 
-## Blind Spot Trafik Intra-Zona
+## Penegakan Firewall (`nftables`) & Isolasi `mgmt`
 
-- Komunikasi antara dua container yang berada di **bridge network yang sama** (misalnya dua container di dalam zona `office`) diteruskan langsung oleh bridge jaringan Docker di level L2/L3 tanpa melewati container `router`.
-- Akibatnya, sensor atau pengamatan yang hanya mengandalkan jalur/antarmuka `router` **tidak melihat trafik intra-zona** tersebut.
-- Implikasi untuk pengujian & simulasi (seperti skenario *New device*): pengujian harus melibatkan komunikasi **lintas zona** agar paket melintasi batas jaringan dan teramati oleh sensor.
+- `rtr` memuat [`infra/firewall.nft`](firewall.nft) (`table inet fw`) dengan kebijakan `policy drop` (*default-deny*) berbasis subnet (`ip saddr`/`ip daddr`) yang selaras dengan [`policy/zones.yaml`](../policy/zones.yaml).
+- Trafik yang ditolak dicatat dengan prefix `FW-DROP ` (chain `forward`) dan `FW-IN-DROP ` (chain `input`). `infra/up.sh` mengaktifkan `net.netfilter.nf_log_all_netns=1` pada host agar log netfilter dari container `rtr` muncul di `dmesg` VM.
+- Seluruh zona data (`office`, `dmz`, `data`, `internet`) **dilarang** mengakses segmen `mgmt`; hanya `mgmt → semua` yang diizinkan untuk operasional.
 
-## Hasil Pengujian Aktual di VM (`vm-netsumon-1`)
+## Blind Spot Trafik Intra-Zona & Ketergantungan PID
 
-- **Status Container (`docker compose ps`):** seluruh layanan (`db`, `ntopng`, `router`, `staff`, `web`, `zeek`) berstatus `Up`.
-- **Interface & Tabel Rute `router` (`ip -4 addr show` & `ip route`):**
-  - `eth0`: `10.10.1.2/24` (`netsumon_internet`)
-  - `eth1`: `10.10.4.2/24` (`netsumon_office`)
-  - `eth2`: `10.10.3.2/24` (`netsumon_data`)
-  - `eth3`: `10.10.2.2/24` (`netsumon_dmz`)
-  - Subnet terhubung langsung ke tiap interface masing-masing dengan `net.ipv4.ip_forward=1` dan NAT `MASQUERADE` aktif di `router`.
-- **Uji Konektivitas Lintas Zona & Internet dari `staff` (`10.10.4.10`):**
-  - `staff` → `web` (`10.10.2.10`, zona `dmz`): `0% packet loss` (3/3 diterima, RTT ~0.07–0.18 ms)
-  - `staff` → `db` (`10.10.3.10`, zona `data`): `0% packet loss` (3/3 diterima, RTT ~0.08–0.29 ms)
-  - `staff` → `8.8.8.8` (via NAT `router`): `0% packet loss` (3/3 diterima, RTT ~14.4–14.5 ms)
-- **Sinkronisasi Waktu (`chronyc tracking`):** `Stratum 1`, `Leap status : Normal`, selisih waktu sistem ~`0.000000369` detik (sinkron).
+- Komunikasi antar-container di dalam bridge yang **sama** (misalnya dua host di `office`) tidak melewati `rtr`, sehingga tetap tidak terlihat oleh mirror `tc` di `rtr`. Skenario uji seperti *New device* harus memicu trafik **lintas zona**.
+- Karena pasangan `veth` (`mon0 ↔ mon0p`) terikat pada PID container `rtr` dan `sensor`, setiap kali container direcreate atau di-restart, jalankan kembali `sudo bash infra/up.sh` lalu verifikasi dengan `sudo bash infra/verify.sh`.
