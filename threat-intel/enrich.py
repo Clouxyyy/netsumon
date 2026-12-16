@@ -37,12 +37,21 @@ def _load_dotenv(env_path=ENV_PATH):
             os.environ.setdefault(key, value)
 
 
+INTERNAL_NETS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),
+)
+
+
 def _is_external_ip(target):
     try:
         addr = ipaddress.ip_address(target)
     except ValueError:
         return False, "domain, not IP"
-    if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_multicast:
+    if addr.is_multicast or any(addr in net for net in INTERNAL_NETS):
         return False, "internal/non-routable IP"
     return True, None
 
