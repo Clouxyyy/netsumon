@@ -131,16 +131,25 @@ def detect_beaconing(conn, since=0.0):
 
 
 def detect_new_device(conn, known_macs, since=0.0):
-    alerts = []
+    # A new device is one event, not one per flow or per cooldown bucket: alert on
+    # its first sighting and summarise the rest in the detail.
+    first, count, ips = {}, {}, {}
     for ts, src, dst, port, mac in conn.execute(
-        "SELECT ts, src_ip, dst_ip, dst_port, src_mac FROM flows WHERE src_mac <> '' AND ts > ?",
-        (since,),
+        "SELECT ts, src_ip, dst_ip, dst_port, lower(src_mac) FROM flows "
+        "WHERE src_mac <> '' AND ts > ? ORDER BY ts", (since,),
     ):
-        if mac not in known_macs:
-            alerts.append(_alert(
-                "new_device", ts, src, dst, port,
-                f"unseen MAC {mac}",
-            ))
+        if mac in known_macs:
+            continue
+        first.setdefault(mac, (ts, src, dst, port))
+        count[mac] = count.get(mac, 0) + 1
+        ips.setdefault(mac, set()).add(src)
+
+    alerts = []
+    for mac, (ts, src, dst, port) in first.items():
+        alerts.append(_alert(
+            "new_device", ts, src, dst, port,
+            f"unseen MAC {mac} first seen; {count[mac]} flows from {', '.join(sorted(ips[mac]))}",
+        ))
     return alerts
 
 
