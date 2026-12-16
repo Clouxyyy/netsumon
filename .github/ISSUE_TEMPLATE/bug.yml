@@ -1,0 +1,54 @@
+name: Bug
+description: Sesuatu tidak jalan sesuai security policy
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - infra
+        - sensor
+        - engine
+        - siem
+        - threat-intel
+        - tests/docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Perintah + output. Jangan tempel secret.
+      value: |
+        1. 
+        2. 
+        ```
+        (paste output)
+        ```
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: lokal / Azure B2s, commit abc1234
+    validations:
+      required: false
