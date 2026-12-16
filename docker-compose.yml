@@ -31,15 +31,6 @@ services:
       - ./sensor/logs:/logs
     working_dir: /logs
     command: ["zeek", "-C", "-i", "any", "/sensor/local.zeek"]
-    networks:
-      internet:
-        ipv4_address: 10.10.1.3
-      dmz:
-        ipv4_address: 10.10.2.3
-      data:
-        ipv4_address: 10.10.3.3
-      office:
-        ipv4_address: 10.10.4.3
 
   web:
     image: nginx:alpine
