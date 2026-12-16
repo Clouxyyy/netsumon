@@ -23,12 +23,19 @@ def entropy(text):
 
 
 def base_domain(query):
-    labels = [part for part in query.split(".") if part]
-    return ".".join(labels[-2:]) if len(labels) >= 2 else query
+    labels = [part for part in query.lower().rstrip(".").split(".") if part]
+    if len(labels) < 2:
+        return query.lower().rstrip(".")
+    keep = 3 if ".".join(labels[-2:]) in config.MULTI_LABEL_SUFFIXES else 2
+    return ".".join(labels[-keep:])
+
+
+def local_time(ts):
+    return datetime.fromtimestamp(ts, tz=config.TIMEZONE)
 
 
 def hour_of(ts):
-    return datetime.fromtimestamp(ts).hour
+    return local_time(ts).hour
 
 
 def _baseline(conn):
@@ -41,8 +48,10 @@ def _baseline(conn):
     return stats, macs
 
 
-def _global_p95(conn):
-    values = [row[0] for row in conn.execute("SELECT orig_bytes FROM flows")]
+def _global_p95(conn, until):
+    values = [row[0] for row in conn.execute(
+        "SELECT orig_bytes FROM flows WHERE ts <= ?", (until,)
+    )]
     if not values:
         return 0.0
     ordered = sorted(values)
@@ -50,10 +59,11 @@ def _global_p95(conn):
     return float(ordered[idx])
 
 
-def detect_night_upload(conn, stats, global_p95):
+def detect_night_upload(conn, stats, global_p95, since=0.0):
     alerts = []
     for ts, src, dst, port, orig in conn.execute(
-        "SELECT ts, src_ip, dst_ip, dst_port, orig_bytes FROM flows WHERE orig_bytes > 0"
+        "SELECT ts, src_ip, dst_ip, dst_port, orig_bytes FROM flows "
+        "WHERE orig_bytes > 0 AND ts > ?", (since,)
     ):
         hour = hour_of(ts)
         if config.WORK_START <= hour < config.WORK_END:
@@ -68,11 +78,12 @@ def detect_night_upload(conn, stats, global_p95):
     return alerts
 
 
-def detect_dns_smuggling(conn):
+def detect_dns_smuggling(conn, since=0.0):
     alerts = []
     windows = {}
     for ts, src, query in conn.execute(
-        "SELECT ts, src_ip, query FROM dns WHERE query IS NOT NULL AND query <> ''"
+        "SELECT ts, src_ip, query FROM dns WHERE query IS NOT NULL AND query <> '' AND ts > ?",
+        (since,),
     ):
         label = query.split(".")[0]
         if len(label) > config.DNS_LABEL_MAX or entropy(label) > config.DNS_ENTROPY_MAX:
@@ -97,11 +108,11 @@ def detect_dns_smuggling(conn):
     return alerts
 
 
-def detect_beaconing(conn):
+def detect_beaconing(conn, since=0.0):
     alerts = []
     series = {}
     for ts, src, dst, port in conn.execute(
-        "SELECT ts, src_ip, dst_ip, dst_port FROM flows"
+        "SELECT ts, src_ip, dst_ip, dst_port FROM flows WHERE ts > ?", (since,)
     ):
         series.setdefault((src, dst, port), []).append(ts)
 
@@ -122,16 +133,26 @@ def detect_beaconing(conn):
     return alerts
 
 
-def detect_new_device(conn, known_macs):
-    alerts = []
+def detect_new_device(conn, known_macs, since=0.0):
+    # A new device is one event, not one per flow or per cooldown bucket: alert on
+    # its first sighting and summarise the rest in the detail.
+    first, count, ips = {}, {}, {}
     for ts, src, dst, port, mac in conn.execute(
-        "SELECT ts, src_ip, dst_ip, dst_port, src_mac FROM flows WHERE src_mac <> ''"
+        "SELECT ts, src_ip, dst_ip, dst_port, lower(src_mac) FROM flows "
+        "WHERE src_mac <> '' AND ts > ? ORDER BY ts", (since,),
     ):
-        if mac not in known_macs:
-            alerts.append(_alert(
-                "new_device", ts, src, dst, port,
-                f"unseen MAC {mac}",
-            ))
+        if mac in known_macs:
+            continue
+        first.setdefault(mac, (ts, src, dst, port))
+        count[mac] = count.get(mac, 0) + 1
+        ips.setdefault(mac, set()).add(src)
+
+    alerts = []
+    for mac, (ts, src, dst, port) in first.items():
+        alerts.append(_alert(
+            "new_device", ts, src, dst, port,
+            f"unseen MAC {mac} first seen; {count[mac]} flows from {', '.join(sorted(ips[mac]))}",
+        ))
     return alerts
 
 
@@ -139,7 +160,7 @@ def _alert(rule, ts, src, dst, port, detail):
     return {
         "rule": rule,
         "ts": float(ts),
-        "time": datetime.fromtimestamp(ts).isoformat(timespec="seconds"),
+        "time": local_time(ts).isoformat(timespec="seconds"),
         "src": src,
         "dst": dst,
         "dst_port": int(port),
@@ -166,14 +187,17 @@ def dedup(alerts):
 
 def run(conn):
     if not store.get_meta(conn, "frozen"):
-        raise SystemExit("baseline not frozen; run `cli.py baseline --freeze` first")
+        raise SystemExit("baseline not frozen; run `python3 -m engine.cli baseline --freeze` first")
+    # Only traffic after the freeze point is judged; the learning window is the
+    # definition of normal, not something to alert on.
+    since = float(store.get_meta(conn, "freeze_ts", "0"))
     stats, macs = _baseline(conn)
-    global_p95 = _global_p95(conn)
+    global_p95 = _global_p95(conn, since)
     alerts = []
-    alerts += detect_night_upload(conn, stats, global_p95)
-    alerts += detect_dns_smuggling(conn)
-    alerts += detect_beaconing(conn)
-    alerts += detect_new_device(conn, macs)
+    alerts += detect_night_upload(conn, stats, global_p95, since)
+    alerts += detect_dns_smuggling(conn, since)
+    alerts += detect_beaconing(conn, since)
+    alerts += detect_new_device(conn, macs, since)
     alerts = dedup(alerts)
     alerts.sort(key=lambda a: a["ts"])
     return alerts
