@@ -40,13 +40,13 @@ BEACON_CV_MAX = _float("BEACON_CV_MAX", 0.2)
 
 COOLDOWN_SECONDS = _int("COOLDOWN_SECONDS", 900)
 
-# With Zeek attached to the router namespace a packet is seen twice when the
-# router NATs it: once with the real client IP and once with the router's own
-# zone IP. Those post-NAT copies would duplicate alerts, so they are skipped.
+# Architecture v2 mirrors rtr ingress before NAT and before the firewall, so a
+# flow appears once with its real client IP and nothing needs skipping. The
+# variable is kept for deployments that still capture post-NAT (v1 style) and
+# MUST be empty by default: skipping an address silently deletes evidence.
 IGNORE_SRC_IPS = {
-    ip.strip() for ip in os.environ.get(
-        "NETSUMON_IGNORE_SRC_IPS", "10.10.1.2,10.10.2.2,10.10.3.2,10.10.4.2"
-    ).split(",") if ip.strip()
+    ip.strip() for ip in os.environ.get("NETSUMON_IGNORE_SRC_IPS", "").split(",")
+    if ip.strip()
 }
 
 ATTACK_MAP = {

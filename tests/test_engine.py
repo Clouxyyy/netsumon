@@ -106,7 +106,10 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(parsed[7], 0.0)
         self.assertEqual(parsed[8], 0)
 
-    def test_ingest_skips_router_sources(self):
+    def test_ingest_skips_sources_from_env(self):
+        self._ignore = config.IGNORE_SRC_IPS
+        config.IGNORE_SRC_IPS = {"10.10.4.2"}
+        self.addCleanup(lambda: setattr(config, "IGNORE_SRC_IPS", self._ignore))
         path = os.path.join(self.tmp.name, "router.log")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write('{"ts":1,"uid":"r1","id.orig_h":"10.10.4.2","id.resp_h":"8.8.8.8","id.resp_p":53,"orig_bytes":10}\n')

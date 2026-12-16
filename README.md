@@ -32,14 +32,16 @@ and expected verdicts), [`docs/report/REPORT_TEMPLATE.md`](docs/report/REPORT_TE
 
 | Zone | Subnet | Hosts |
 | :--- | :--- | :--- |
-| internet | `10.10.1.0/24` | router `.2`, zeek `.3`, target kartu `.10` (rencana) |
-| dmz | `10.10.2.0/24` | router `.2`, zeek `.3`, `web` `.10` (nginx :80) |
-| data | `10.10.3.0/24` | router `.2`, zeek `.3`, `db` `.10` (postgres :5432) |
-| office | `10.10.4.0/24` | router `.2`, zeek `.3`, `staff` `.10`, `ntopng` `.11` (:3000) |
+| internet | `203.0.113.0/24` | `edge` `.1`, `attacker` `.66`, `inet` `.80`, `ext` `.81` |
+| transit | `10.255.0.0/29` | `rtr` `.1`, `edge` `.2` |
+| office | `192.168.10.0/24` | `rtr` `.1`, `staff` `.10` |
+| dmz | `172.16.10.0/24` | `rtr` `.1`, `web` `.10`, `dns` `.53` |
+| data | `172.16.20.0/24` | `rtr` `.1`, `db` `.10` |
+| mgmt | `10.255.255.0/24` | `rtr` `.2`, `sensor` `.10` (+ ntopng `:3000`), `engine` `.30` |
 
-Router: `10.10.1.2`, `10.10.2.2`, `10.10.3.2`, `10.10.4.2` (default route via `10.10.1.1`).
-Source IPs of the router are skipped during ingest (`NETSUMON_IGNORE_SRC_IPS`) because
-Zeek sees NATed packets twice.
+NAT lives in `edge`; `rtr` only routes and enforces the `nft` default-deny policy.
+`sensor` receives a `tc` mirror on one interface (`mon0p`) before NAT and before the
+firewall, so flows appear once with their real client IP and MAC.
 
 ## Quick start (local, no Azure yet)
 

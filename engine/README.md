@@ -33,7 +33,22 @@ python3 -m engine.cli detect --out alerts.jsonl
 | Jendela deteksi | Hanya trafik **setelah** `freeze_ts` yang diperiksa. Data learning tidak pernah memicu alert. |
 | New device | Satu alert per MAC baru (sighting pertama), MAC dibandingkan dalam huruf kecil. |
 | Domain DNS | Suffix dua-label (`ac.id`, `co.id`, `co.uk`, ...) dipertahankan: `mail.its.ac.id` → `its.ac.id`. Tambah suffix lain via `NETSUMON_EXTRA_SUFFIXES`. |
-| Sumber diabaikan | Baris dengan `id.orig_h` di `NETSUMON_IGNORE_SRC_IPS` (default: IP router `10.10.1.2`–`10.10.4.2`) dilewati saat ingest, karena Zeek di netns router melihat paket setelah NAT dua kali. |
+| Sumber diabaikan | `NETSUMON_IGNORE_SRC_IPS` melewati baris dengan `id.orig_h` tertentu. Default **kosong** karena v2 menangkap pra-NAT; isi hanya untuk capture gaya v1 yang menghasilkan salinan post-NAT. |
+
+## Runtime live (container `engine`)
+
+Di VM, engine jalan terus di zona `mgmt` (`10.255.255.30`) dan membaca log Zeek
+read-only dari `sensor/logs`:
+
+```bash
+docker compose logs -f engine          # ingest tiap 10 s, alert muncul di sini
+docker exec engine sh /app/tools/engine_cycle.sh freeze   # kunci baseline
+docker exec engine sh /app/tools/engine_cycle.sh detect   # satu siklus deteksi
+cat data/alerts.jsonl                  # alert yang sudah ditulis
+```
+
+`engine/watch.py` idempoten: re-ingest aman (`uid` unik), dan alert yang sama tidak
+ditulis dua kali walau container restart. `/data/alerts.jsonl` adalah kontrak untuk M4.
 
 ## Skema SQLite (`store.py`)
 

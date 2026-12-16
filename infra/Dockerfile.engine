@@ -1,0 +1,17 @@
+FROM python:3.12-alpine
+
+WORKDIR /app
+
+# Engine is stdlib-only: no pip install needed.
+COPY engine /app/engine
+COPY threat-intel /app/threat-intel
+COPY tools /app/tools
+COPY schema /app/schema
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    NETSUMON_DB=/data/netsumon.sqlite \
+    NETSUMON_ALERTS=/data/alerts.jsonl \
+    NETSUMON_TZ=Asia/Jakarta
+
+CMD ["python3", "-m", "engine.watch", "--logs", "/logs", "--enrich"]
