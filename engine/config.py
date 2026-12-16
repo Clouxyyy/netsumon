@@ -40,6 +40,15 @@ BEACON_CV_MAX = _float("BEACON_CV_MAX", 0.2)
 
 COOLDOWN_SECONDS = _int("COOLDOWN_SECONDS", 900)
 
+# With Zeek attached to the router namespace a packet is seen twice when the
+# router NATs it: once with the real client IP and once with the router's own
+# zone IP. Those post-NAT copies would duplicate alerts, so they are skipped.
+IGNORE_SRC_IPS = {
+    ip.strip() for ip in os.environ.get(
+        "NETSUMON_IGNORE_SRC_IPS", "10.10.1.2,10.10.2.2,10.10.3.2,10.10.4.2"
+    ).split(",") if ip.strip()
+}
+
 ATTACK_MAP = {
     "night_upload": "T1041",
     "dns_smuggling": "T1048.003",

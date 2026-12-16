@@ -3,6 +3,8 @@ import os
 import sqlite3
 from pathlib import Path
 
+from . import config
+
 DEFAULT_DB = os.environ.get("NETSUMON_DB", str(Path(__file__).with_name("netsumon.sqlite")))
 
 SCHEMA = """
@@ -73,6 +75,15 @@ def _num(value):
             return 0
 
 
+def _float(value):
+    if value is None or value == "-":
+        return 0.0
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _text(value):
     if value is None or value == "-":
         return ""
@@ -85,14 +96,14 @@ def _uid(value):
 
 def parse_conn(record):
     return (
-        float(record.get("ts", 0) or 0),
+        _float(record.get("ts")),
         _uid(record.get("uid")),
         _text(record.get("id.orig_h")),
         _text(record.get("id.resp_h")),
         _num(record.get("id.resp_p")),
         _text(record.get("proto")),
         _text(record.get("service")),
-        float(record.get("duration", 0) or 0),
+        _float(record.get("duration")),
         _num(record.get("orig_bytes")),
         _num(record.get("resp_bytes")),
         _text(record.get("orig_l2_addr")),
@@ -101,7 +112,7 @@ def parse_conn(record):
 
 def parse_dns(record):
     return (
-        float(record.get("ts", 0) or 0),
+        _float(record.get("ts")),
         _uid(record.get("uid")),
         _text(record.get("id.orig_h")),
         _text(record.get("id.resp_h")),
@@ -112,32 +123,40 @@ def parse_dns(record):
 
 
 def _load(conn, path, sql, parse):
-    inserted = skipped = 0
+    inserted = skipped = ignored = 0
     with open(path, encoding="utf-8") as handle:
         for line in handle:
             line = line.strip()
             if not line:
                 continue
-            cursor = conn.execute(sql, parse(json.loads(line)))
+            values = parse(json.loads(line))
+            if values[2] in config.IGNORE_SRC_IPS:
+                ignored += 1
+                continue
+            cursor = conn.execute(sql, values)
             if cursor.rowcount:
                 inserted += 1
             else:
                 skipped += 1
-    return inserted, skipped
+    return inserted, skipped, ignored
 
 
 def ingest(conn, conn_path=None, dns_path=None):
-    result = {"flows": 0, "dns": 0, "skipped": 0}
+    result = {"flows": 0, "dns": 0, "skipped": 0, "ignored": 0}
     if conn_path:
-        added, dup = _load(conn, conn_path,
-                           "INSERT OR IGNORE INTO flows VALUES (?,?,?,?,?,?,?,?,?,?,?)", parse_conn)
+        added, dup, ign = _load(conn, conn_path,
+                                "INSERT OR IGNORE INTO flows VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                                parse_conn)
         result["flows"] += added
         result["skipped"] += dup
+        result["ignored"] += ign
     if dns_path:
-        added, dup = _load(conn, dns_path,
-                           "INSERT OR IGNORE INTO dns VALUES (?,?,?,?,?,?,?)", parse_dns)
+        added, dup, ign = _load(conn, dns_path,
+                                "INSERT OR IGNORE INTO dns VALUES (?,?,?,?,?,?,?)",
+                                parse_dns)
         result["dns"] += added
         result["skipped"] += dup
+        result["ignored"] += ign
     conn.commit()
     return result
 

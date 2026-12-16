@@ -9,17 +9,19 @@ def cmd_ingest(args):
     conn = store.connect(args.db)
     result = store.ingest(conn, args.conn, args.dns)
     print(f"ingested flows={result['flows']} dns={result['dns']} "
-          f"skipped_duplicates={result['skipped']}")
+          f"skipped_duplicates={result['skipped']} ignored={result['ignored']}")
 
 
 def cmd_baseline(args):
     conn = store.connect(args.db)
+    if args.force and not args.freeze:
+        raise SystemExit("refused: --force requires --freeze")
     if args.force and baseline.is_frozen(conn):
         print("warning: replacing a frozen baseline; any attack traffic already "
               "ingested becomes part of normal", file=sys.stderr)
     try:
         result = baseline.build(conn, freeze=args.freeze, force=args.force)
-    except baseline.BaselineFrozen as exc:
+    except (baseline.BaselineFrozen, ValueError) as exc:
         raise SystemExit(f"refused: {exc}") from exc
     print(f"baseline flows={result['flows']} pairs={result['pairs']} macs={result['macs']} "
           f"frozen={baseline.is_frozen(conn)}")

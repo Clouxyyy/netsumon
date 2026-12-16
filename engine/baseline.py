@@ -28,6 +28,8 @@ def build(conn, freeze=False, force=False):
     ``force``: re-freezing after the cards have run would absorb the attack
     traffic into "normal" and hide it.
     """
+    if force and not freeze:
+        raise ValueError("--force requires --freeze")
     if is_frozen(conn) and not force:
         raise BaselineFrozen(
             f"baseline already frozen at {store.get_meta(conn, 'frozen_at')}; "
