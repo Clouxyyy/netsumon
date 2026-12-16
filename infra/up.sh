@@ -45,7 +45,10 @@ nsenter -t "$RTR" -n ip link set mon0 up
 nsenter -t "$SEN" -n ip link set mon0p up
 
 mirrored=0
-for i in $(nsenter -t "$RTR" -n ls /sys/class/net | grep -E '^eth'); do
+# Jangan pakai `ls /sys/class/net`: sysfs mengikuti mount namespace host, bukan netns
+# container. `ip -o link` di dalam netns adalah sumber yang benar.
+for i in $(nsenter -t "$RTR" -n ip -o link show \
+           | awk -F': ' '{print $2}' | cut -d@ -f1 | grep -E '^eth'); do
   addr=$(nsenter -t "$RTR" -n ip -4 -o addr show dev "$i" | awk '{print $4}')
   case "$addr" in
     10.255.255.*) continue ;;   # mgmt tidak di-mirror
