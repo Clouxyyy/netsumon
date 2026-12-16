@@ -7,7 +7,8 @@ from . import baseline, detect, store
 def cmd_ingest(args):
     conn = store.connect(args.db)
     result = store.ingest(conn, args.conn, args.dns)
-    print(f"ingested flows={result['flows']} dns={result['dns']}")
+    print(f"ingested flows={result['flows']} dns={result['dns']} "
+          f"skipped_duplicates={result['skipped']}")
 
 
 def cmd_baseline(args):

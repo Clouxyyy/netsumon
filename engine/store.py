@@ -41,12 +41,23 @@ CREATE TABLE IF NOT EXISTS known_macs (mac TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE INDEX IF NOT EXISTS idx_flows_pair ON flows (src_ip, dst_ip, dst_port, ts);
 CREATE INDEX IF NOT EXISTS idx_dns_src ON dns (src_ip, ts);
+-- Re-ingesting the same Zeek file must not duplicate rows. conn.log uid is unique
+-- per connection; dns.log can log several queries under one uid. Empty uids are
+-- stored as NULL, which SQLite never treats as a duplicate.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_flows_uid ON flows (uid);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_dns_event ON dns (uid, ts, query);
 """
 
 
 def connect(path=DEFAULT_DB):
     conn = sqlite3.connect(path)
-    conn.executescript(SCHEMA)
+    try:
+        conn.executescript(SCHEMA)
+    except sqlite3.IntegrityError as exc:
+        raise SystemExit(
+            f"{path} already holds duplicate rows from an older engine version ({exc}); "
+            "delete that file and ingest again"
+        ) from exc
     return conn
 
 
@@ -68,10 +79,14 @@ def _text(value):
     return str(value)
 
 
+def _uid(value):
+    return _text(value) or None
+
+
 def parse_conn(record):
     return (
         float(record.get("ts", 0) or 0),
-        _text(record.get("uid")),
+        _uid(record.get("uid")),
         _text(record.get("id.orig_h")),
         _text(record.get("id.resp_h")),
         _num(record.get("id.resp_p")),
@@ -87,7 +102,7 @@ def parse_conn(record):
 def parse_dns(record):
     return (
         float(record.get("ts", 0) or 0),
-        _text(record.get("uid")),
+        _uid(record.get("uid")),
         _text(record.get("id.orig_h")),
         _text(record.get("id.resp_h")),
         _text(record.get("query")),
@@ -96,26 +111,35 @@ def parse_dns(record):
     )
 
 
+def _load(conn, path, sql, parse):
+    inserted = skipped = 0
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            cursor = conn.execute(sql, parse(json.loads(line)))
+            if cursor.rowcount:
+                inserted += 1
+            else:
+                skipped += 1
+    return inserted, skipped
+
+
 def ingest(conn, conn_path=None, dns_path=None):
-    inserted = {"flows": 0, "dns": 0}
+    result = {"flows": 0, "dns": 0, "skipped": 0}
     if conn_path:
-        with open(conn_path, encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                conn.execute("INSERT INTO flows VALUES (?,?,?,?,?,?,?,?,?,?,?)", parse_conn(json.loads(line)))
-                inserted["flows"] += 1
+        added, dup = _load(conn, conn_path,
+                           "INSERT OR IGNORE INTO flows VALUES (?,?,?,?,?,?,?,?,?,?,?)", parse_conn)
+        result["flows"] += added
+        result["skipped"] += dup
     if dns_path:
-        with open(dns_path, encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                conn.execute("INSERT INTO dns VALUES (?,?,?,?,?,?,?)", parse_dns(json.loads(line)))
-                inserted["dns"] += 1
+        added, dup = _load(conn, dns_path,
+                           "INSERT OR IGNORE INTO dns VALUES (?,?,?,?,?,?,?)", parse_dns)
+        result["dns"] += added
+        result["skipped"] += dup
     conn.commit()
-    return inserted
+    return result
 
 
 def reset(conn):
