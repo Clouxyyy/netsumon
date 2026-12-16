@@ -14,7 +14,7 @@ services:
     sysctls:
       net.ipv4.ip_forward: "1"
     command: >
-      sh -c "apk add --no-cache nftables iproute2 >/dev/null &&
+      sh -c "apk add --no-cache nftables iproute2 >/dev/null || apk add --no-cache nftables iproute2 >/dev/null || exit 1;
              ip route replace 192.168.10.0/24 via 10.255.0.1 &&
              ip route replace 172.16.10.0/24 via 10.255.0.1 &&
              ip route replace 172.16.20.0/24 via 10.255.0.1 &&
@@ -38,7 +38,7 @@ services:
       net.ipv4.ip_forward: "1"
       net.ipv4.conf.all.rp_filter: "0"
     command: >
-      sh -c "apk add --no-cache nftables iproute2 tcpdump >/dev/null &&
+      sh -c "apk add --no-cache nftables iproute2 tcpdump >/dev/null || apk add --no-cache nftables iproute2 tcpdump >/dev/null || exit 1;
              ip route replace default via 10.255.0.2 &&
              nft -f /infra/firewall.nft &&
              exec tail -f /dev/null"
@@ -94,7 +94,7 @@ services:
     container_name: attacker
     cap_add: [NET_ADMIN]
     command: >
-      sh -c "apk add --no-cache nmap curl bind-tools hping3 >/dev/null &&
+      sh -c "apk add --no-cache nmap curl bind-tools hping3 >/dev/null || apk add --no-cache nmap curl bind-tools hping3 >/dev/null || exit 1;
              ip route replace default via 203.0.113.1 &&
              exec tail -f /dev/null"
     networks:
@@ -103,32 +103,22 @@ services:
 
   # Layanan sah di internet (good.test).
   inet:
-    image: alpine:3.20
+    image: nginx:alpine
     container_name: inet
     cap_add: [NET_ADMIN]
     command: >
-      sh -c "apk add --no-cache dnsmasq >/dev/null &&
-             mkdir -p /var/www && echo good.test > /var/www/index.html &&
-             printf 'no-resolv\naddress=/good.test/203.0.113.80\n' > /etc/dnsmasq.conf &&
-             httpd -p 80 -h /var/www &&
-             ip route replace default via 203.0.113.1 &&
-             exec dnsmasq -k"
+      sh -c "ip route replace default via 203.0.113.1 && exec nginx -g 'daemon off;'"
     networks:
       internet:
         ipv4_address: 203.0.113.80
 
   # Endpoint "jahat" (evil.test) untuk beacon/exfil.
   ext:
-    image: alpine:3.20
+    image: nginx:alpine
     container_name: ext
     cap_add: [NET_ADMIN]
     command: >
-      sh -c "apk add --no-cache dnsmasq >/dev/null &&
-             mkdir -p /var/www && echo evil.test > /var/www/index.html &&
-             printf 'no-resolv\naddress=/evil.test/203.0.113.81\n' > /etc/dnsmasq.conf &&
-             httpd -p 80 -h /var/www &&
-             ip route replace default via 203.0.113.1 &&
-             exec dnsmasq -k"
+      sh -c "ip route replace default via 203.0.113.1 && exec nginx -g 'daemon off;'"
     networks:
       internet:
         ipv4_address: 203.0.113.81
@@ -149,8 +139,8 @@ services:
     container_name: dns
     cap_add: [NET_ADMIN]
     command: >
-      sh -c "apk add --no-cache dnsmasq >/dev/null &&
-             printf 'server=203.0.113.80\naddress=/evil.test/203.0.113.81\naddress=/good.test/203.0.113.80\n' > /etc/dnsmasq.conf &&
+      sh -c "apk add --no-cache dnsmasq >/dev/null || apk add --no-cache dnsmasq >/dev/null || exit 1;
+             printf 'no-resolv\nserver=127.0.0.11\naddress=/evil.test/203.0.113.81\naddress=/good.test/203.0.113.80\n' > /etc/dnsmasq.conf &&
              ip route replace default via 172.16.10.1 &&
              exec dnsmasq -k"
     networks:
@@ -176,7 +166,7 @@ services:
     cap_add: [NET_ADMIN]
     dns: ["172.16.10.53"]
     command: >
-      sh -c "apk add --no-cache curl iperf3 bind-tools >/dev/null &&
+      sh -c "apk add --no-cache curl iperf3 bind-tools >/dev/null || apk add --no-cache curl iperf3 bind-tools >/dev/null || exit 1;
              ip route replace default via 192.168.10.1 &&
              exec tail -f /dev/null"
     networks:
