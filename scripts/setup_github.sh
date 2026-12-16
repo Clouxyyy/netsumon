@@ -29,12 +29,12 @@ fi
 
 # ==== ISI HANDLE GITHUB ASLI DI SINI ====
 declare -A MEMBER_HANDLES=(
-  [M1]=""   # contoh: @budi
-  [M2]=""
-  [M3]=""
-  [M4]=""
-  [M5]=""
-  [M6]=""
+  [M1]="zaro"
+  [M2]="Naeriz"
+  [M3]="Clouxyyy"
+  [M4]="fill"
+  [M5]="Bila"
+  [M6]="mallikha"
 )
 
 for arg in "$@"; do

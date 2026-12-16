@@ -1,14 +1,13 @@
-# Owner per path. Replace the GitHub handles below with the real six members.
-# The handle on the right is the only one who should merge into that area.
+# Owner per path. The handle on the right is the only one who should merge into that area.
 
 *                                   @Clouxyyy
-/infra/                             @member1
-/docker-compose.yml                 @member1
-/sensor/                            @member2
-/engine/                            @member3
-/siem/                              @member4
-/threat-intel/                      @member5
-/tests/                             @member6
-/docs/                              @member6
-/docs/security-policy.md            @member6 @member3
-/README.md                          @Clouxyyy @member6
+/infra/                             @zaro
+/docker-compose.yml                 @zaro
+/sensor/                            @Naeriz
+/engine/                            @Clouxyyy
+/siem/                              @fill
+/threat-intel/                      @Bila
+/tests/                             @mallikha
+/docs/                              @mallikha
+/docs/security-policy.md            @mallikha @Clouxyyy
+/README.md                          @Clouxyyy @mallikha
