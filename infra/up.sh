@@ -19,6 +19,17 @@ wait_running() {
 wait_running rtr
 wait_running sensor
 
+# Tunggu sampai `apk add` + `nft -f` di rtr selesai (container "Running" lebih dulu).
+n=0
+until docker exec rtr sh -c 'nft list ruleset 2>/dev/null | grep -q "table inet fw"'; do
+  n=$((n + 1))
+  if [ "$n" -gt 120 ]; then
+    echo "ERROR: ruleset rtr tidak terpasang (cek: docker logs rtr)" >&2
+    exit 1
+  fi
+  sleep 1
+done
+
 RTR=$(docker inspect -f '{{.State.Pid}}' rtr)
 SEN=$(docker inspect -f '{{.State.Pid}}' sensor)
 
