@@ -21,6 +21,7 @@ done
 mkdir -p "$ROOT/sensor/logs"
 
 # Izinkan kernel mencatat log nftables (FW-DROP) dari netns container rtr ke dmesg host
+modprobe nf_log_syslog >/dev/null 2>&1 || modprobe nf_log_ipv4 >/dev/null 2>&1 || true
 sysctl -w net.netfilter.nf_log_all_netns=1 >/dev/null 2>&1 || true
 
 echo "== 1/5 Membangun & menyalakan seluruh container v2"
@@ -86,6 +87,13 @@ docker exec rtr sh -c '
   ip route replace default via 10.255.0.2 dev "$TRANSIT_IF"
   nft -f /etc/nftables.d/firewall.nft
 '
+
+EDGE_NFT="$(docker exec edge nft list ruleset 2>&1 || true)"
+if ! grep -q "masquerade" <<< "$EDGE_NFT"; then
+  echo "$EDGE_NFT" >&2
+  echo "Gagal memastikan aturan NAT masquerade di edge." >&2
+  exit 1
+fi
 
 RTR_NFT="$(docker exec rtr nft list ruleset 2>&1 || true)"
 if ! grep -q "policy drop" <<< "$RTR_NFT"; then
