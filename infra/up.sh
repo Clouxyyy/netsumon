@@ -87,4 +87,11 @@ docker exec rtr sh -c '
   nft -f /etc/nftables.d/firewall.nft
 '
 
+RTR_NFT="$(docker exec rtr nft list ruleset 2>&1 || true)"
+if ! grep -q "policy drop" <<< "$RTR_NFT"; then
+  echo "$RTR_NFT" >&2
+  echo "Gagal memastikan policy drop di rtr." >&2
+  exit 1
+fi
+
 echo "Selesai. Jalankan 'sudo bash infra/verify.sh' untuk memverifikasi topologi, mirror, L2 MAC, dan firewall."
