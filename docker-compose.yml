@@ -14,8 +14,7 @@ services:
     sysctls:
       net.ipv4.ip_forward: "1"
     command: >
-      sh -c "apk add --no-cache nftables iproute2 >/dev/null || apk add --no-cache nftables iproute2 >/dev/null || exit 1;
-             ip route replace 192.168.10.0/24 via 10.255.0.1 &&
+      sh -c "i=0; until apk add --no-cache nftables iproute2 >/dev/null; do i=$$((i+1)); [ $$i -ge 6 ] && exit 1; sleep 5; done; ip route replace 192.168.10.0/24 via 10.255.0.1 &&
              ip route replace 172.16.10.0/24 via 10.255.0.1 &&
              ip route replace 172.16.20.0/24 via 10.255.0.1 &&
              nft -f /infra/edge.nft &&
@@ -38,8 +37,7 @@ services:
       net.ipv4.ip_forward: "1"
       net.ipv4.conf.all.rp_filter: "0"
     command: >
-      sh -c "apk add --no-cache nftables iproute2 tcpdump >/dev/null || apk add --no-cache nftables iproute2 tcpdump >/dev/null || exit 1;
-             ip route replace default via 10.255.0.2 &&
+      sh -c "i=0; until apk add --no-cache nftables iproute2 tcpdump >/dev/null; do i=$$((i+1)); [ $$i -ge 6 ] && exit 1; sleep 5; done; ip route replace default via 10.255.0.2 &&
              nft -f /infra/firewall.nft &&
              exec tail -f /dev/null"
     volumes:
@@ -93,9 +91,9 @@ services:
     image: alpine:3.20
     container_name: attacker
     cap_add: [NET_ADMIN]
+    restart: unless-stopped
     command: >
-      sh -c "apk add --no-cache nmap curl bind-tools hping3 >/dev/null || apk add --no-cache nmap curl bind-tools hping3 >/dev/null || exit 1;
-             ip route replace default via 203.0.113.1 &&
+      sh -c "i=0; until apk add --no-cache nmap curl bind-tools >/dev/null; do i=$$((i+1)); [ $$i -ge 6 ] && exit 1; sleep 5; done; ip route replace default via 203.0.113.1 &&
              exec tail -f /dev/null"
     networks:
       internet:
@@ -106,6 +104,7 @@ services:
     image: nginx:alpine
     container_name: inet
     cap_add: [NET_ADMIN]
+    restart: unless-stopped
     command: >
       sh -c "ip route replace default via 203.0.113.1 && exec nginx -g 'daemon off;'"
     networks:
@@ -117,6 +116,7 @@ services:
     image: nginx:alpine
     container_name: ext
     cap_add: [NET_ADMIN]
+    restart: unless-stopped
     command: >
       sh -c "ip route replace default via 203.0.113.1 && exec nginx -g 'daemon off;'"
     networks:
@@ -127,6 +127,7 @@ services:
     image: nginx:alpine
     container_name: web
     cap_add: [NET_ADMIN]
+    restart: unless-stopped
     command: >
       sh -c "ip route replace default via 172.16.10.1 && exec nginx -g 'daemon off;'"
     networks:
@@ -138,9 +139,9 @@ services:
     image: alpine:3.20
     container_name: dns
     cap_add: [NET_ADMIN]
+    restart: unless-stopped
     command: >
-      sh -c "apk add --no-cache dnsmasq >/dev/null || apk add --no-cache dnsmasq >/dev/null || exit 1;
-             printf 'no-resolv\nserver=127.0.0.11\naddress=/evil.test/203.0.113.81\naddress=/good.test/203.0.113.80\n' > /etc/dnsmasq.conf &&
+      sh -c "i=0; until apk add --no-cache dnsmasq >/dev/null; do i=$$((i+1)); [ $$i -ge 6 ] && exit 1; sleep 5; done; printf 'no-resolv\nserver=127.0.0.11\naddress=/evil.test/203.0.113.81\naddress=/good.test/203.0.113.80\n' > /etc/dnsmasq.conf &&
              ip route replace default via 172.16.10.1 &&
              exec dnsmasq -k"
     networks:
@@ -164,10 +165,9 @@ services:
     image: alpine:3.20
     container_name: staff
     cap_add: [NET_ADMIN]
-    dns: ["172.16.10.53"]
+    restart: unless-stopped
     command: >
-      sh -c "apk add --no-cache curl iperf3 bind-tools >/dev/null || apk add --no-cache curl iperf3 bind-tools >/dev/null || exit 1;
-             ip route replace default via 192.168.10.1 &&
+      sh -c "i=0; until apk add --no-cache curl iperf3 bind-tools >/dev/null; do i=$$((i+1)); [ $$i -ge 6 ] && exit 1; sleep 5; done; ip route replace default via 192.168.10.1 &&
              exec tail -f /dev/null"
     networks:
       office:
