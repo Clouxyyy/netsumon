@@ -88,14 +88,17 @@ services:
     container_name: sink
     cap_add: [NET_ADMIN]
     command: >
-      sh -c "apk add --no-cache socat iperf3 >/dev/null &&
-             ip route replace default via 10.10.1.2 &&
-             socat TCP-LISTEN:80,fork,reuseaddr OPEN:/dev/null &
-             socat TCP-LISTEN:443,fork,reuseaddr OPEN:/dev/null &
-             iperf3 -s -p 5201"
+      sh -c "apk update >/dev/null 2>&1 || true;
+             apk add --no-cache socat iperf3 >/dev/null 2>&1 || true;
+             ip route replace default via 10.10.1.2 || true;
+             command -v socat >/dev/null 2>&1 && socat TCP-LISTEN:80,fork,reuseaddr OPEN:/dev/null &
+             command -v socat >/dev/null 2>&1 && socat TCP-LISTEN:443,fork,reuseaddr OPEN:/dev/null &
+             command -v iperf3 >/dev/null 2>&1 && iperf3 -s -p 5201 &
+             exec tail -f /dev/null"
     networks:
       internet:
         ipv4_address: 10.10.1.10
+
 
 networks:
   internet:
