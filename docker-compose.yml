@@ -124,6 +124,7 @@ services:
       - |
         ip route replace default via 172.16.10.1 || true
         exec dnsmasq --no-daemon --log-queries --no-resolv \
+          --listen-address=172.16.10.53 --listen-address=127.0.0.1 --bind-interfaces \
           --server=8.8.8.8 \
           --address=/good.test/203.0.113.80 \
           --address=/evil.test/203.0.113.81 \
@@ -189,7 +190,8 @@ services:
       - -c
       - |
         ip route replace default via 203.0.113.1 || true
-        socat TCP-LISTEN:80,fork,reuseaddr SYSTEM:'printf "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\ngood.test\n"' &
+        mkdir -p /srv/www && printf 'good.test\n' > /srv/www/index.html
+        python3 -m http.server 80 --directory /srv/www >/dev/null 2>&1 &
         socat TCP-LISTEN:443,fork,reuseaddr OPEN:/dev/null &
         exec tail -f /dev/null
     networks:
@@ -209,7 +211,8 @@ services:
       - -c
       - |
         ip route replace default via 203.0.113.1 || true
-        socat TCP-LISTEN:80,fork,reuseaddr SYSTEM:'printf "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nevil.test\n"' &
+        mkdir -p /srv/www && printf 'evil.test\n' > /srv/www/index.html
+        python3 -m http.server 80 --directory /srv/www >/dev/null 2>&1 &
         socat TCP-LISTEN:443,fork,reuseaddr OPEN:/dev/null &
         iperf3 -s -p 5201 &
         exec tail -f /dev/null

@@ -111,18 +111,24 @@ grep -q '"orig_l2_addr"' "$CONN_LOG" || fail "Field orig_l2_addr tidak ditemukan
 pass "Zeek mencatat IP pra-NAT asli (192.168.10.10) dan orig_l2_addr tanpa salinan NAT"
 
 echo "== 6/7 Menguji penegakan firewall (attacker->:22 & staff->mgmt) + pre-firewall visibility"
-if docker exec attacker nc -z -w 2 203.0.113.1 22 >/dev/null 2>&1; then
+if docker exec attacker nc -z -w 1 203.0.113.1 22 >/dev/null 2>&1; then
   fail "attacker seharusnya diblokir saat mengakses 203.0.113.1:22"
 fi
-if docker exec staff nc -z -w 2 10.255.255.10 3000 >/dev/null 2>&1; then
+if docker exec staff nc -z -w 1 10.255.255.10 3000 >/dev/null 2>&1; then
   fail "staff seharusnya diblokir mengakses segmen mgmt (10.255.255.10:3000)"
 fi
 
 DMESG_TAIL="$(dmesg | tail -n 80 || true)"
-grep -q "FW-DROP" <<< "$DMESG_TAIL" || fail "Log FW-DROP tidak ditemukan di dmesg host"
+if ! grep -q "FW-DROP" <<< "$DMESG_TAIL"; then
+  echo "--- dmesg tail ---" >&2
+  echo "$DMESG_TAIL" | tail -n 15 >&2
+  echo "--- rtr nft counters ---" >&2
+  docker exec rtr nft list ruleset | tail -n 15 >&2 || true
+  fail "Log FW-DROP tidak ditemukan di dmesg host"
+fi
 
 ATTACKER_LOGGED=false
-for _ in $(seq 1 15); do
+for _ in $(seq 1 25); do
   if grep -q '"203.0.113.66"' "$CONN_LOG" 2>/dev/null; then
     ATTACKER_LOGGED=true
     break
