@@ -1,29 +1,29 @@
 # sensor/ — Network Sensor / Zeek (M2)
 
-Tujuan: menghasilkan `conn.log` dan `dns.log` berformat JSON dari trafik lab.
+Menghasilkan log conn.log dan dns.log berformat JSON (satu objek JSON per baris) dari trafik jaringan lab agar dapat dikonsumsi oleh engine/.
 
 ## Checklist M2
+- [x] local.zeek mengaktifkan LogAscii::use_json = T.
+- [x] Zeek menulis conn.log & dns.log (JSON, satu objek per baris).
+- [x] Validasi field yang dipakai engine (conn: ts, uid, id.orig_h, id.resp_h, id.resp_p, proto, service, orig_bytes, resp_bytes, orig_l2_addr; dns: ts, id.orig_h, query, qtype_name, rcode_name).
+- [x] Dokumentasikan rotasi log + estimasi disk.
+- [x] Simpan 5-10 baris contoh ke samples/ (JSON, bukan pcap).
 
-- [ ] `local.zeek` mengaktifkan `LogAscii::use_json = T`.
-- [ ] Zeek menulis `conn.log` & `dns.log` (JSON, satu objek per baris).
-- [ ] Validasi field yang dipakai engine: `ts, uid, id.orig_h, id.resp_h, id.resp_p,
-      proto, service, orig_bytes, resp_bytes, orig_l2_addr` (conn) dan
-      `ts, id.orig_h, query, qtype_name, rcode_name` (dns).
-- [ ] Dokumentasikan rotasi log + estimasi disk.
-- [ ] Simpan 5–10 baris contoh ke `samples/` (JSON, **bukan** pcap).
+## Cara Menjalankan
+- Via Docker Compose di VM: cek status dengan `docker compose ps` dan pantau log dengan `docker compose logs -f zeek`.
+- Uji offline dari file PCAP: `zeek -C -r capture.pcap sensor/local.zeek`.
 
-## Cara jalan (contoh)
+## Field yang Divalidasi untuk engine/
+- conn.log: ts, uid, id.orig_h, id.resp_h, id.resp_p, proto, service, orig_bytes, resp_bytes, orig_l2_addr (`orig_bytes`/`resp_bytes` untuk volume byte seperti night upload; `id.orig_h` & `orig_l2_addr` untuk identifikasi perangkat / new device).
+- dns.log: ts, id.orig_h, query, qtype_name, rcode_name (`query`, `qtype_name`, `rcode_name` untuk analisis dns smuggling).
+- Catatan orig_l2_addr: pada konfigurasi & lingkungan Zeek saat ini (`policy/protocols/conn/mac-logging` aktif), `orig_l2_addr` sudah terisi. Jika pada versi Zeek atau jalur interface/capture tertentu nilainya kosong/tidak tersedia, catat kondisinya karena engine memakainya untuk kartu New device.
 
-```bash
-zeek -C -r capture.pcap local.zeek     # dari pcap
-# atau via docker-compose (service `zeek`)
-```
+## Rotasi Log & Estimasi Disk
+- Rotasi log diatur di `sensor/local.zeek` dengan `redef Log::default_rotation_interval = 1hr;`.
+- Ukuran awal di `sensor/logs/` sekitar ~304K dengan file rotasi per interval ratusan byte hingga belasan KB; estimasi disk jangka panjang bergantung pada laju trafik per jam dan kebijakan retensi. Pantau disk dengan `df -h` dan jangan commit file `.pcap` besar.
 
-## Format baris yang diharapkan (JSON)
+## Blind Spot Sensor
+- Trafik intra-zona pada bridge yang sama yang tidak melewati router tidak akan terlihat jika sensor hanya memantau jalur antar-zona di router.
 
-```json
-{"ts":1797000000.0,"uid":"C1","id.orig_h":"10.0.0.10","id.resp_h":"10.0.0.20","id.resp_p":443,"proto":"tcp","service":"ssl","duration":1.0,"orig_bytes":1200,"resp_bytes":8000,"conn_state":"SF","orig_l2_addr":"aa:aa:aa:aa:aa:01"}
-```
-
-> Jika `orig_l2_addr` kosong pada versi Zeek tertentu, catat di README — engine
-> memakainya untuk kartu *New device*.
+## Contoh Log (samples/)
+- Contoh potongan JSON tersimpan di `sensor/samples/` (`conn.sample.json` dan `dns.sample.json`), bukan file `.pcap`.
