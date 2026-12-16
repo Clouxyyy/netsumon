@@ -1,5 +1,10 @@
 # Arsitektur — Network Flow Watch
 
+> **Desain final ada di [`arsitektur-v2.md`](arsitektur-v2.md).** Dokumen ini adalah v1:
+> sensor menumpang netns router (melihat trafik setelah NAT) dan belum menegakkan
+> firewall. v2 memindahkan NAT ke `edge`, memakai `tc mirred` ke satu NIC monitor,
+> dan menegakkan `nft` di `rtr`.
+
 Dokumen ini menjelaskan **bentuk sistem** (topologi, komponen, alur data) dan **alur
 demo**. Diagram memakai Mermaid, jadi tampil otomatis di GitHub.
 
