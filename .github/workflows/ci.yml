@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Engine (samples -> 4 alerts)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Syntax check
+        run: python -m compileall -q engine
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Ingest normal traffic
+        run: >
+          python -m engine.cli --db "$RUNNER_TEMP/netsumon.sqlite"
+          ingest --conn tests/sample/conn.normal.log --dns tests/sample/dns.normal.log
+
+      - name: Freeze baseline
+        run: python -m engine.cli --db "$RUNNER_TEMP/netsumon.sqlite" baseline --freeze
+
+      - name: Ingest attack traffic
+        run: >
+          python -m engine.cli --db "$RUNNER_TEMP/netsumon.sqlite"
+          ingest --conn tests/sample/conn.attack.log --dns tests/sample/dns.attack.log
+
+      - name: Detect and assert 4 alerts
+        run: |
+          set -euo pipefail
+          out="$(python -m engine.cli --db "$RUNNER_TEMP/netsumon.sqlite" detect)"
+          echo "$out"
+          echo "$out" | grep -q "total alerts=4" || { echo "FAIL: expected 4 alerts"; exit 1; }
+          for rule in night_upload dns_smuggling beaconing new_device; do
+            echo "$out" | grep -q "$rule" || { echo "FAIL: missing rule $rule"; exit 1; }
+          done
+          echo "OK: 4 alerts, semua kartu terdeteksi"

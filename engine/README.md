@@ -37,7 +37,7 @@ python3 -m engine.cli detect --out alerts.jsonl
 ## Checklist M3 (kerjakan di atas kerangka ini)
 
 - [x] Pastikan 4 detektor menghasilkan **tepat 1 alert** per kartu di data contoh (diuji di TZ UTC, Asia/Jakarta, America/New_York).
-- [ ] Tambah `tests/test_engine.py` (unit test tiap detektor).
+- [x] Tambah `tests/test_engine.py` (unit test tiap detektor).
 - [x] Cek tidak false-positive di `tests/sample/*.normal.log` (0 alert).
 - [ ] Pertajam threshold bila perlu (ubah `config.py` **dan** `docs/security-policy.md`).
 - [ ] Tulis `engine/README.md` (file ini) sesuai implementasi akhir.
