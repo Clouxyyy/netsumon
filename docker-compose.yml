@@ -85,11 +85,12 @@ services:
       - sh
       - -c
       - |
-        echo "[sensor] menunggu interface monitor mon0p dari infra/up.sh ..."
-        while [ ! -d /sys/class/net/mon0p ]; do sleep 0.5; done
-        ip link set mon0p up 2>/dev/null || true
+        echo "[sensor] menunggu interface monitor mon0p (carrier=1) dari infra/up.sh ..."
+        while [ ! -d /sys/class/net/mon0p ] || [ "$$(cat /sys/class/net/mon0p/carrier 2>/dev/null)" != "1" ]; do
+          sleep 0.5
+        done
         EXTRA_PKG=""
-        if zeek -a packages >/dev/null 2>&1; then
+        if zeek -a /sensor/local.zeek packages >/dev/null 2>&1; then
           EXTRA_PKG="packages"
         fi
         exec zeek -C -i mon0p /sensor/local.zeek $$EXTRA_PKG
@@ -108,7 +109,9 @@ services:
       - sh
       - -c
       - |
-        while [ ! -d /sys/class/net/mon0p ]; do sleep 0.5; done
+        while [ ! -d /sys/class/net/mon0p ] || [ "$$(cat /sys/class/net/mon0p/carrier 2>/dev/null)" != "1" ]; do
+          sleep 0.5
+        done
         exec ntopng -i mon0p -w 3000
 
   dns:

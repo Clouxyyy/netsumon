@@ -26,6 +26,8 @@ sysctl -w net.netfilter.nf_log_all_netns=1 >/dev/null 2>&1 || true
 
 echo "== 1/5 Membangun & menyalakan seluruh container v2"
 docker compose up -d --build
+# Recreate sensor & ntopng agar selalu bind ke interface veth mon0p yang baru saat up.sh diulang
+docker compose up -d --force-recreate --no-deps sensor ntopng
 
 echo "== 2/5 Menunggu container inti siap"
 REQUIRED_CONTAINERS=(edge rtr sensor ntopng dns web db staff inet ext attacker)

@@ -78,6 +78,10 @@ fi
 pass "Frame Ethernet L2 utuh (MAC asli terlihat, bukan SLL)"
 
 echo "== 5/7 Menguji alur yang diizinkan & memverifikasi log Zeek (pre-NAT + orig_l2_addr)"
+docker exec sensor sh -c 'grep -ql "zeek" /proc/[0-9]*/comm 2>/dev/null' || {
+  docker logs sensor --tail 30 >&2 || true
+  fail "Proses zeek tidak berjalan di dalam container sensor"
+}
 docker exec staff curl -sf --max-time 5 http://172.16.10.10 >/dev/null || fail "staff -> web (DMZ) gagal"
 INET_RESP="$(docker exec staff curl -sf --max-time 5 http://203.0.113.80 || true)"
 grep -q "good.test" <<< "$INET_RESP" || fail "staff -> inet (via NAT edge) gagal: '$INET_RESP'"
@@ -87,7 +91,7 @@ pass "Konektivitas yang diizinkan (staff->web, staff->inet, staff->dns) berhasil
 
 # Tunggu hingga Zeek menulis conn.log (standalone Zeek menulis ke /logs/conn.log)
 CONN_LOG=""
-for _ in $(seq 1 20); do
+for _ in $(seq 1 25); do
   for candidate in "$ROOT/sensor/logs/current/conn.log" "$ROOT/sensor/logs/conn.log"; do
     if [ -f "$candidate" ] && grep -q '"192.168.10.10"' "$candidate" 2>/dev/null; then
       CONN_LOG="$candidate"
@@ -101,7 +105,13 @@ for _ in $(seq 1 20); do
   fi
   sleep 1
 done
-[ -n "$CONN_LOG" ] || fail "conn.log dengan IP 192.168.10.10 belum terbentuk di sensor/logs"
+if [ -z "$CONN_LOG" ]; then
+  echo "--- isi sensor/logs ---" >&2
+  ls -la "$ROOT/sensor/logs" >&2 || true
+  echo "--- log container sensor ---" >&2
+  docker logs sensor --tail 30 >&2 || true
+  fail "conn.log dengan IP 192.168.10.10 belum terbentuk di sensor/logs"
+fi
 
 grep -q '"192.168.10.10"' "$CONN_LOG" || fail "IP asli staff (192.168.10.10) tidak ditemukan di conn.log"
 if grep -q '"id.orig_h":"203.0.113.1"' "$CONN_LOG"; then
