@@ -85,6 +85,8 @@ def detect_dns_smuggling(conn, since=0.0):
         "SELECT ts, src_ip, query FROM dns WHERE query IS NOT NULL AND query <> '' AND ts > ?",
         (since,),
     ):
+        if src in config.DNS_IGNORE_SRC:
+            continue
         label = query.split(".")[0]
         if len(label) > config.DNS_LABEL_MAX or entropy(label) > config.DNS_ENTROPY_MAX:
             alerts.append(_alert(
@@ -142,6 +144,10 @@ def detect_new_device(conn, known_macs, since=0.0):
         "WHERE src_mac <> '' AND ts > ? ORDER BY ts", (since,),
     ):
         if mac in known_macs:
+            continue
+        if src in config.NEW_DEVICE_IGNORE_SRC:
+            continue
+        if config.NEW_DEVICE_PREFIXES and not src.startswith(config.NEW_DEVICE_PREFIXES):
             continue
         first.setdefault(mac, (ts, src, dst, port))
         count[mac] = count.get(mac, 0) + 1
