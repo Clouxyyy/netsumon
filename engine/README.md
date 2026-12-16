@@ -34,13 +34,44 @@ python3 -m engine.cli detect --out alerts.jsonl
 | New device | Satu alert per MAC baru (sighting pertama), MAC dibandingkan dalam huruf kecil. |
 | Domain DNS | Suffix dua-label (`ac.id`, `co.id`, `co.uk`, ...) dipertahankan: `mail.its.ac.id` → `its.ac.id`. Tambah suffix lain via `NETSUMON_EXTRA_SUFFIXES`. |
 
+## Skema SQLite (`store.py`)
+
+| Tabel | Kolom | Fungsi |
+| :--- | :--- | :--- |
+| `flows` | `ts, uid, src_ip, dst_ip, dst_port, proto, service, duration, orig_bytes, resp_bytes, src_mac` | Satu baris per koneksi dari `conn.log`; `src_mac` berasal dari `orig_l2_addr`. |
+| `dns` | `ts, uid, src_ip, dst_ip, query, qtype, rcode` | Satu baris per query dari `dns.log`. |
+| `baseline_stats` | `src_ip, dst_ip, dst_port, n, mean_orig, p95_orig` | Statistik per pair saat baseline dibangun; primary key pair. |
+| `known_macs` | `mac` | Daftar MAC yang dilihat saat baseline; pembanding kartu *New device*. |
+| `meta` | `key, value` | Status: `frozen=1`, `freeze_ts` (epoch terakhir data learning), `frozen_at` (waktu freeze). |
+
+Index:
+
+- `idx_flows_pair (src_ip, dst_ip, dst_port, ts)` — lookup pair + filter `ts > freeze_ts` di semua detektor.
+- `idx_dns_src (src_ip, ts)` — filter query DNS per sumber setelah freeze.
+- `uq_flows_uid (uid)` dan `uq_dns_event (uid, ts, query)` — unique index untuk ingest idempoten; uid kosong disimpan `NULL` (SQLite menganggap `NULL` berbeda, baris tanpa uid tidak di-dedup).
+
+## Contoh output
+
+```text
+$ python3 -m engine.cli baseline --freeze
+baseline flows=40 pairs=1 macs=1 frozen=True
+$ python3 -m engine.cli detect
+2026-12-16T11:00:00+07:00 dns_smuggling       10.0.0.10 -> evil.test:53 [T1048.003] label='00c921ff486ce5ff48e06de7372b9aa5acbbf6af' len=60 entropy=3.91
+2026-12-16T12:04:00+07:00 beaconing           10.0.0.10 -> 198.51.100.7:443 [T1071] 25 conns, mean gap 10.0s, cv 0.000
+2026-12-16T13:00:00+07:00 new_device          10.0.0.99 -> 10.0.0.20:22 [T1200] unseen MAC bb:bb:bb:bb:bb:02 first seen; 1 flows from 10.0.0.99
+2026-12-17T02:00:00+07:00 night_upload        10.0.0.10 -> 203.0.113.9:443 [T1041] 60000000 bytes at 02:00 (threshold 20971520)
+total alerts=4
+```
+
+`detect --out alerts.jsonl` menulis satu objek JSON per baris dengan field `rule, ts, time, src, dst, dst_port, severity, attck, detail, triage, threat_intel`.
+
 ## Checklist M3 (kerjakan di atas kerangka ini)
 
 - [x] Pastikan 4 detektor menghasilkan **tepat 1 alert** per kartu di data contoh (diuji di TZ UTC, Asia/Jakarta, America/New_York).
 - [x] Tambah `tests/test_engine.py` (unit test tiap detektor).
 - [x] Cek tidak false-positive di `tests/sample/*.normal.log` (0 alert).
 - [ ] Pertajam threshold bila perlu (ubah `config.py` **dan** `docs/security-policy.md`).
-- [ ] Tulis `engine/README.md` (file ini) sesuai implementasi akhir.
+- [x] Tulis `engine/README.md` (file ini) sesuai implementasi akhir.
 
 ## Yang harus bisa dijelaskan (nilai individu)
 
