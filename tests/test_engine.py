@@ -154,5 +154,57 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(detect.run(self.conn), alerts)
 
 
+
+class ThreatIntelAndDetectorExtraTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.tmp.name, "extra.sqlite")
+        self.conn = store.connect(self.db)
+
+    def tearDown(self):
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def test_dns_smuggling_and_attck_label(self):
+        self.conn.execute(
+            "INSERT INTO dns VALUES (?,?,?,?,?,?,?)",
+            (1000.0, "d0", "10.0.0.10", "10.0.0.1", "www.its.ac.id", "A", "NOERROR"),
+        )
+        self.assertEqual(detect.detect_dns_smuggling(self.conn), [])
+        long_label = "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6"
+        self.conn.execute(
+            "INSERT INTO dns VALUES (?,?,?,?,?,?,?)",
+            (1010.0, "d1", "10.0.0.10", "10.0.0.1", f"{long_label}.evil.test", "A", "NOERROR"),
+        )
+        alerts = detect.detect_dns_smuggling(self.conn)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["attck"], "T1048.003")
+
+    def test_beaconing_and_all_attck_labels(self):
+        for i in range(config.BEACON_MIN_CONNS - 1):
+            self.conn.execute(
+                "INSERT INTO flows VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (2000.0 + i * 10, f"b{i}", "10.0.0.10", "198.51.100.7", 443,
+                 "tcp", "ssl", 1.0, 200, 100, "aa:aa:aa:aa:aa:01"),
+            )
+        self.assertEqual(detect.detect_beaconing(self.conn), [])
+        last_i = config.BEACON_MIN_CONNS - 1
+        self.conn.execute(
+            "INSERT INTO flows VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (2000.0 + last_i * 10, f"b{last_i}", "10.0.0.10", "198.51.100.7", 443,
+             "tcp", "ssl", 1.0, 200, 100, "aa:aa:aa:aa:aa:01"),
+        )
+        alerts = detect.detect_beaconing(self.conn)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["attck"], "T1071")
+
+        store.reset(self.conn)
+        store.ingest(self.conn, sample("conn.normal.log"), sample("dns.normal.log"))
+        baseline.build(self.conn, freeze=True)
+        store.ingest(self.conn, sample("conn.attack.log"), sample("dns.attack.log"))
+        by_rule = {a["rule"]: a["attck"] for a in detect.run(self.conn)}
+        self.assertEqual(by_rule, config.ATTACK_MAP)
+
+
 if __name__ == "__main__":
     unittest.main()
