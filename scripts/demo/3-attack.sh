@@ -46,20 +46,35 @@ print('yes' if r and r[0] in ('True','1') else 'no')
   fi
 }
 
+count_rule() {
+  # count_rule <rule> -> jumlah alert dengan rule itu
+  local rule="$1"
+  [ -f "$ALERTS" ] || { echo 0; return; }
+  python3 - "$ALERTS" "$rule" <<'PY'
+import json, sys
+n = 0
+for line in open(sys.argv[1]):
+    line = line.strip()
+    if line and json.loads(line).get("rule") == sys.argv[2]:
+        n += 1
+print(n)
+PY
+}
+
 wait_alert() {
-  # wait_alert <rule> <sebelum> <detik maksimum>
-  local rule="$1" before="$2" limit="${3:-30}" i now
+  # wait_alert <rule> <jumlah_sebelum> <detik maksimum>
+  local rule="$1" before="${2:-0}" limit="${3:-30}" i now
   for ((i = 0; i < limit; i++)); do
     sleep 1
-    now="$(alert_count)"
+    now="$(count_rule "$rule")"
     if [ "$now" -gt "$before" ]; then
       printf '\r'
-      ok "alert bertambah: $before -> $now"
+      ok "alert '$rule' muncul: $before -> $now"
       return 0
     fi
   done
   printf '\r'
-  warn "tidak ada alert baru setelah ${limit}s untuk rule '$rule'"
+  warn "tidak ada alert '$rule' setelah ${limit}s"
   return 1
 }
 
@@ -111,19 +126,16 @@ run_card() {
 }
 
 record_and_report() {
-  # record_and_report <rule> <sebelum>
-  local rule="$1" before="$2"
-  # engine.watch berjalan tiap 10s; beri waktu 2 siklus
+  # record_and_report <rule> <jumlah_sebelum_rule_ini>
+  local rule="$1" before="$2" rule_now
   wait_alert "$rule" "$before" 30 || true
-  # pastikan file alert sudah ditulis walau watch belum sempat
   engine_cycle detect >/dev/null 2>&1 || true
   sleep 1
-  local after
-  after="$(alert_count)"
-  if [ "$after" -gt "$before" ]; then
-    ok "total alert: $after"
+  rule_now="$(count_rule "$rule")"
+  if [ "$rule_now" -gt "$before" ]; then
+    ok "rule '$rule': $before -> $rule_now (total alert: $(alert_count))"
   else
-    warn "total alert tidak berubah ($after)"
+    warn "rule '$rule' tetap $rule_now (total alert: $(alert_count))"
   fi
 }
 
@@ -136,19 +148,32 @@ case "$card" in
     precondition
     before_all="$(alert_count)"
     for c in beaconing dns night newdevice; do
-      before="$(alert_count)"
+      case "$c" in
+        beaconing) rule=beaconing ;;
+        dns)       rule=dns_smuggling ;;
+        night)     rule=night_upload ;;
+        newdevice) rule=new_device ;;
+      esac
+      before="$(count_rule "$rule")"
       run_card "$c" || continue
-      record_and_report "$c" "$before"
+      record_and_report "$rule" "$before"
     done
     step "Ringkasan"
     ok "alert sebelum: $before_all, sesudah: $(alert_count)"
     ;;
   *)
     precondition
-    before="$(alert_count)"
-    ok "alert sebelum: $before"
+    case "$card" in
+      beaconing) rule=beaconing ;;
+      dns)       rule=dns_smuggling ;;
+      night)     rule=night_upload ;;
+      newdevice) rule=new_device ;;
+      *) rule="$card" ;;
+    esac
+    before="$(count_rule "$rule")"
+    ok "alert '$rule' sebelum: $before"
     run_card "$card" || exit 1
-    record_and_report "$card" "$before"
+    record_and_report "$rule" "$before"
     ;;
 esac
 

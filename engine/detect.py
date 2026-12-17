@@ -119,6 +119,8 @@ def detect_beaconing(conn, since=0.0):
         series.setdefault((src, dst, port), []).append(ts)
 
     for (src, dst, port), times in series.items():
+        if port in config.BEACON_IGNORE_PORTS:
+            continue
         if len(times) < config.BEACON_MIN_CONNS:
             continue
         times.sort()
@@ -129,8 +131,38 @@ def detect_beaconing(conn, since=0.0):
     return alerts
 
 
+def _beacon_sessions(times):
+    """Pecah deret waktu di jeda yang jauh lebih besar dari interval normal.
+
+    Tanpa ini, dua run kartu yang terpisah 100+ detik dianggap satu deret,
+    dan satu gap besar menaikkan CV di atas ambang meski setiap run sendiri
+    sangat teratur. Ambang: gap > max(60 s, 5 x median gap).
+    """
+    if len(times) < 3:
+        return [times]
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    median = statistics.median(gaps)
+    limit = max(60.0, 5.0 * median)
+    sessions, current = [], [times[0]]
+    for gap, ts in zip(gaps, times[1:]):
+        if gap > limit:
+            sessions.append(current)
+            current = [ts]
+        else:
+            current.append(ts)
+    sessions.append(current)
+    return sessions
+
+
 def _beacon_windows(times, src, dst, port):
     """Sisi-sisi dengan >= BEACON_MIN_CONNS koneksi dan CV di bawah ambang."""
+    alerts = []
+    for session in _beacon_sessions(times):
+        alerts.extend(_beacon_windows_one(session, src, dst, port))
+    return alerts
+
+
+def _beacon_windows_one(times, src, dst, port):
     alerts = []
     start = 0
     for end in range(len(times)):
@@ -157,6 +189,14 @@ def _beacon_windows(times, src, dst, port):
     return alerts
 
 
+def _is_ipv6_link_local_or_multicast(ip):
+    """True for fe80::/10, ff00::/8, and other IPv6 noise Zeek logs as flows."""
+    if not ip or ":" not in ip:
+        return False
+    low = ip.lower()
+    return low.startswith("fe80") or low.startswith("ff")
+
+
 def detect_new_device(conn, known_macs, since=0.0):
     # A new device is one event, not one per flow or per cooldown bucket: alert on
     # its first sighting and summarise the rest in the detail.
@@ -168,6 +208,12 @@ def detect_new_device(conn, known_macs, since=0.0):
         if mac in known_macs:
             continue
         if src in config.NEW_DEVICE_IGNORE_SRC:
+            continue
+        # IPv6 link-local (fe80::/10) and multicast traffic is neighbour
+        # discovery between the same hosts, not a new endpoint. Without this,
+        # ICMPv6 router solicitations raise a new_device alert for a MAC that
+        # belongs to an existing container.
+        if _is_ipv6_link_local_or_multicast(src) or _is_ipv6_link_local_or_multicast(dst):
             continue
         if config.NEW_DEVICE_PREFIXES and not src.startswith(config.NEW_DEVICE_PREFIXES):
             continue

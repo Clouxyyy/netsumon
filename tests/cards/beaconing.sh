@@ -10,8 +10,10 @@ INTERVAL="${INTERVAL:-10}"
 
 echo "[beaconing] ${COUNT} koneksi tiap ${INTERVAL}s ke ${TARGET_IP}:${TARGET_PORT}"
 for i in $(seq 1 "$COUNT"); do
-  # Koneksi singkat yang teratur:
-  curl -s -m 3 "http://${TARGET_IP}:${TARGET_PORT}/" -o /dev/null || true
+  # -4 wajib: tanpa itu curl mencoba IPv6 lalu IPv4, menghasilkan DUA koneksi
+  # per panggilan (jarak ~0.3 s). Pola 1.7/0.3 berselang-seling menaikkan CV
+  # di atas 0.2 sehingga detektor beaconing tidak menembak.
+  curl -4 -s -m 3 "http://${TARGET_IP}:${TARGET_PORT}/" -o /dev/null || true
   sleep "$INTERVAL"
 done
 echo "[beaconing] selesai."

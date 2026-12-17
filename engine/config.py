@@ -68,6 +68,15 @@ BEACON_MIN_CONNS = _int("BEACON_MIN_CONNS", 20)
 BEACON_WINDOW = _int("BEACON_WINDOW", 3600)
 BEACON_CV_MAX = _float("BEACON_CV_MAX", 0.2)
 
+# Destination ports that are routine, not C2. DNS ke resolver lab terjadi tiap
+# beberapa detik dengan CV ~0 sehingga bentuknya identik dengan beaconing;
+# menyaringnya per port lebih murah daripada membaca policy/zones.yaml penuh.
+# Port 53 ditangani dns_smuggling, bukan beaconing.
+BEACON_IGNORE_PORTS = {
+    int(p.strip()) for p in os.environ.get("NETSUMON_BEACON_IGNORE_PORTS", "53,123").split(",")
+    if p.strip()
+}
+
 COOLDOWN_SECONDS = _int("COOLDOWN_SECONDS", 900)
 
 # Architecture v2 mirrors rtr ingress before NAT and before the firewall, so a
