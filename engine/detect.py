@@ -1,3 +1,4 @@
+import ipaddress
 import math
 import statistics
 from datetime import datetime
@@ -230,6 +231,47 @@ def detect_new_device(conn, known_macs, since=0.0):
     return alerts
 
 
+def _zone_of(value):
+    """Zona sebuah alamat IP menurut config.ZONE_CIDRS; 'unknown' bila tak cocok."""
+    try:
+        addr = ipaddress.ip_address(str(value))
+    except ValueError:
+        return "unknown"
+    for zone, cidrs in config.ZONE_CIDRS.items():
+        for cidr in cidrs:
+            try:
+                if addr in ipaddress.ip_network(cidr, strict=False):
+                    return zone
+            except ValueError:
+                continue
+    return "unknown"
+
+
+def triage_of(rule, src, dst, port):
+    """Verdict awal dari matriks policy, atau 'pending' bila di luar matriks.
+
+    Alert ditandai SAAT DITULIS sehingga berkas tetap append-only: triage tidak
+    pernah ditulis ulang sesudahnya (menulis ulang berkas yang sedang di-tail
+    Promtail menghasilkan baris terpotong dan Loki error 500).
+    """
+    src_zone = _zone_of(src)
+    dst_zone = _zone_of(config.DNS_RESOLVER_IP) if port == 53 else _zone_of(dst)
+    best, best_score = None, -1
+    for m_rule, m_src, m_dst, expected in config.TRIAGE_MATRIX:
+        if m_rule not in (rule, "*"):
+            continue
+        if m_src not in (src_zone, "*", "any"):
+            continue
+        if m_dst not in (dst_zone, "*", "any"):
+            continue
+        score = (2 if m_rule == rule else 0) + (1 if m_src == src_zone else 0) + (1 if m_dst == dst_zone else 0)
+        if score > best_score:
+            best, best_score = expected, score
+    if best is None:
+        return "pending"
+    return "true_positive" if best else "false_positive"
+
+
 def _alert(rule, ts, src, dst, port, detail):
     return {
         "rule": rule,
@@ -241,7 +283,7 @@ def _alert(rule, ts, src, dst, port, detail):
         "severity": SEVERITY[rule],
         "attck": config.ATTACK_MAP[rule],
         "detail": detail,
-        "triage": "pending",
+        "triage": triage_of(rule, src, dst, port),
         "threat_intel": None,
     }
 

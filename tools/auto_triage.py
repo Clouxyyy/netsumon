@@ -320,6 +320,12 @@ def main(argv=None):
             print(f"\ncatatan ditulis ke {args.notes}")
 
     if args.write:
+        # PERINGATAN: menulis ulang berkas yang sedang di-tail Promtail dapat
+        # menghasilkan baris terpotong di Loki (error 500 JSONParserErr).
+        # Engine sudah mengisi triage saat menulis alert, jadi --write hanya
+        # diperlukan untuk berkas lama atau di luar lab yang Promtail-nya mati.
+        print("PERINGATAN: --write menulis ulang berkas; pastikan Promtail "
+              "tidak sedang men-tail berkas ini.", file=sys.stderr)
         args.alerts.write_text(
             "\n".join(json.dumps(a, ensure_ascii=False) for a in alerts) + "\n",
             encoding="utf-8")

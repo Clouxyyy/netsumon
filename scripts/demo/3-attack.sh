@@ -195,10 +195,13 @@ show_alerts
 
 # Triage otomatis: cocokkan setiap alert ke policy/zones.yaml.
 if [ -s "$ALERTS" ]; then
-  step "Triage otomatis (policy/zones.yaml)"
-  if python3 "$ROOT/tools/auto_triage.py" "$ALERTS" --write \
+  step "Triage (diisi engine dari policy/zones.yaml)"
+  # Engine menandai verdict SAAT MENULIS alert, jadi berkas tetap append-only.
+  # auto_triage.py hanya membaca/melaporkan di sini; jangan pakai --write saat
+  # Promtail masih men-tail berkas ini (menulis ulang = baris terpotong = Loki 500).
+  if python3 "$ROOT/tools/auto_triage.py" "$ALERTS" \
        --notes "$ROOT/docs/evidence/triage-notes.md"; then
-    ok "semua alert mendapat verdict"
+    ok "semua alert sudah punya verdict"
     echo "  catatan: docs/evidence/triage-notes.md"
   else
     warn "ada alert yang belum cocok dengan matriks policy (perlu dicek manual)"

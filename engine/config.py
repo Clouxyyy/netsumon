@@ -94,3 +94,39 @@ ATTACK_MAP = {
     "beaconing": "T1071",
     "new_device": "T1200",
 }
+
+# Zona per CIDR, dipakai untuk triage otomatis saat alert ditulis. Sinkron
+# dengan policy/zones.yaml; disalin ke sini karena engine tidak boleh bergantung
+# pada PyYAML (image hanya stdlib).
+ZONE_CIDRS = {
+    "internet": ("203.0.113.0/24",),
+    "transit": ("10.255.0.0/29",),
+    "office": ("192.168.10.0/24",),
+    "dmz": ("172.16.10.0/24",),
+    "data": ("172.16.20.0/24",),
+    "mgmt": ("10.255.255.0/24",),
+}
+
+# Matriks triage: (rule, src_zone, dst_zone) -> expected_alert.
+# expected_alert True  = konteks ini MEMANG harus memicu alert -> true_positive
+# expected_alert False = konteks ini harus diam; alert muncul = false_positive
+# Zona "any" dan rule "*" berlaku sebagai wildcard. Salinan dari
+# policy/zones.yaml -> triage_matrix (dijaga sinkron oleh tools/test_triage.py).
+TRIAGE_MATRIX = (
+    ("night_upload", "office", "internet", True),
+    ("night_upload", "data", "internet", True),
+    ("night_upload", "internet", "any", False),
+    ("dns_smuggling", "office", "dmz", True),
+    ("dns_smuggling", "dmz", "internet", False),
+    ("beaconing", "office", "internet", True),
+    ("beaconing", "mgmt", "any", False),
+    ("beaconing", "office", "dmz", False),
+    ("new_device", "office", "dmz", True),
+    ("new_device", "office", "internet", True),
+    ("new_device", "internet", "dmz", False),
+    ("new_device", "mgmt", "any", False),
+    ("new_device", "dmz", "any", False),
+)
+
+# Domain DNS (port 53) dikirim ke resolver lab di DMZ, bukan ke internet.
+DNS_RESOLVER_IP = "172.16.10.53"
