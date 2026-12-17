@@ -16,7 +16,7 @@ trafik antar-zona.
 | **Region** | Indonesia Central | Terdekat, harga sudah dicek |
 | **Image** | Ubuntu Server 22.04/24.04 **plain** (bukan Marketplace) | Hindari biaya image berbayar |
 | **Size awal** | **`B2s`** — 2 vCPU, 4 GB RAM | Cukup untuk Zeek + engine + Loki/Grafana |
-| **Size cadangan** | `B2ms` — 2 vCPU, 8 GB RAM | Hanya jika pakai **Wazuh** (M4 Opsi 2) |
+| **Size cadangan** | `B2ms` — 2 vCPU, 8 GB RAM | Hanya jika Loki/Grafana + Zeek terasa sempit di `B2s` |
 | **Disk OS** | 64 GB Standard SSD (default) | Muat log Zeek + rotasi |
 | **IP** | Public IP **Static (Standard)** | Agar IP tidak berubah antar restart |
 | **Auth** | SSH key (bukan password) | Aman + tidak ada brute force |
@@ -61,7 +61,7 @@ Ditambah disk + IP (~$0.29/hari). Total proyek realistis: **$5–16** dari $100.
 #   OS disk: 64 GB Standard SSD
 ```
 
-### Resize `B2s` → `B2ms` (kalau RAM kurang untuk Wazuh)
+### Resize `B2s` → `B2ms` (kalau RAM kurang)
 ```
 Portal → VM → Stop (Deallocate) → Size → Standard_B2ms → Start
 ```

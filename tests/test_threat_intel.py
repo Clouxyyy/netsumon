@@ -16,7 +16,6 @@ def _load(name, rel_path):
 
 
 enrich_mod = _load("ti_enrich", "threat-intel/enrich.py")
-cdb_mod = _load("ti_build_cdb", "threat-intel/build_cdb.py")
 
 
 class ThreatIntelTest(unittest.TestCase):
@@ -29,7 +28,7 @@ class ThreatIntelTest(unittest.TestCase):
                 self.assertFalse(res["malicious"])
                 self.assertTrue(all(not item["ok"] for item in res["results"]))
 
-    def test_enrich_and_cdb(self):
+    def test_enrich_filters_domains_and_internal_ips(self):
         alerts = [
             {"rule": "night_upload", "dst": "203.0.113.9", "dst_port": 443},
             {"rule": "dns_smuggling", "dst": "evil.test", "dst_port": 53},
@@ -39,13 +38,6 @@ class ThreatIntelTest(unittest.TestCase):
         self.assertTrue(enriched[0]["threat_intel"]["malicious"])
         self.assertEqual(enriched[1]["threat_intel"]["skipped"], "domain, not IP")
         self.assertEqual(enriched[2]["threat_intel"]["skipped"], "internal/non-routable IP")
-
-        with tempfile.TemporaryDirectory() as tmp:
-            out_file = Path(tmp) / "alienvault-reputation"
-            entries = cdb_mod.build_cdb(ROOT / "threat-intel" / "snapshots", out_file)
-            ips = [line.split(":", 1)[0] for line in entries]
-            self.assertIn("203.0.113.9", ips)
-            self.assertNotIn("8.8.8.8", ips)
 
 
 if __name__ == "__main__":

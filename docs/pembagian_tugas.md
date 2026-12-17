@@ -113,17 +113,18 @@ docs(engine): document ingest-baseline-detect flow
 **Deliverable:** dashboard *who-talks-to-whom* + alert + triage note.
 
 Tugas:
-1. **Hari 1 putuskan:** Opsi 1 (Loki+Grafana+ntopng) atau Opsi 2 (Wazuh). Catat alasannya.
-2. Opsi 2: pakai `siem/wazuh/local_rules.xml` + CDB list. Opsi 1: import `alerts.jsonl` ke Loki.
+1. **Keputusan sudah diambil: Opsi 1 (Loki + Grafana + ntopng).** Alasannya ada di `siem/README.md`.
+2. Stack ada di `siem/loki-grafana/` (project Compose terpisah, Grafana port 3001).
+   Promtail membaca `data/alerts.jsonl` (kontrak engine) dan `sensor/logs/conn*.log`.
 3. Buat panel: top talkers, byte per zona, alert terbaru, tren baseline vs aktual.
 4. Tulis `siem/README.md`: langkah setup + screenshot.
 5. Definisikan format *triage note* (kolom: alert, verdict, alasan, ATT&CK, TI).
 
 Commit:
 ```
-feat(siem): choose option 2 wazuh and document why
-feat(siem): add threat-intel rule 100100 with cdb lookup
-feat(siem): add who-talks-to-whom dashboard panel
+feat(siem): choose option 1 loki grafana and document why
+feat(siem): add loki promtail grafana compose stack
+feat(siem): add who-talks-to-whom and alert dashboard panels
 docs(siem): document triage note format
 docs(siem): add setup screenshots
 ```
@@ -138,7 +139,7 @@ docs(siem): add setup screenshots
 Tugas:
 1. Pakai `threat-intel/enrich.py` (sudah ada). Uji `--ip 8.8.8.8` tanpa key → harus *degrade*, bukan crash.
 2. Buat **snapshot** hasil lookup ke `threat-intel/snapshots/` (jangan commit key).
-3. Tambah skrip `threat-intel/build_cdb.py`: snapshot → CDB list untuk Wazuh.
+3. Hasil enrichment masuk ke `alerts.jsonl` lewat `engine/watch.py --enrich`, lalu dibaca Promtail.
 4. Tulis `threat-intel/README.md`: cara isi `.env`, rate limit, snapshot sebelum demo.
 5. Lengkapi tabel ATT&CK di `docs/panduan_lengkap...md` bila perlu.
 6. **Bantuan ke M3 (penyeimbangan):** tulis `tests/test_engine.py` untuk tiap detektor dan
@@ -147,7 +148,7 @@ Tugas:
 Commit:
 ```
 feat(threat-intel): add otx and abuseipdb enrichment with cache
-feat(threat-intel): build wazuh cdb list from snapshot
+feat(threat-intel): filter internal ips and cache snapshots offline
 test(threat-intel): degrade gracefully without api key
 docs(threat-intel): document env vars and rate limits
 docs(threat-intel): map alerts to att&ck techniques
@@ -187,7 +188,7 @@ docs(report): add screenshots and log excerpts
 | Hari | M1 | M2 | M3 | M4 | M5 | M6 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Senin** | VM + compose | `local.zeek` | store + baseline | pilih opsi | enrich.py | gen_sample + policy |
-| **Selasa** | router + notes | JSON validasi | 4 detektor + test | dashboard | snapshot + cdb | skrip kartu |
+| **Selasa** | router + notes | JSON validasi | 4 detektor + test | dashboard | snapshot offline | skrip kartu |
 | **Rabu** | integrasi + NTP | sample log | dedup + fix | triage note | ATT&CK | validasi + PDF |
 
 > Jumlah commit **tidak dipatok**. Matriks ini hanya memastikan kerja tersebar di tiga hari
@@ -222,11 +223,9 @@ Skala 1–5 (5 = paling sulit). "Risiko" = seberapa sering membuat demo gagal.
 2. **M6 membantu M1** — dokumentasi infra (`infra/README.md`, screenshot, catatan
    Stop/Deallocate). M6 kuat di docs.
 3. **Opsi dashboard menentukan beban M4:**
-   - **Opsi 1 (Loki+Grafana+ntopng):** M4 ≈ **3.0** (ringan, cepat, cukup `B2s`).
-   - **Opsi 2 (Wazuh):** M4 ≈ **4.0** (sesuai slide, CDB bawaan, butuh `B2ms`, setup lebih lama).
-
-> Kalau M4 memilih **Opsi 2 (Wazuh)**, kurangi beban tambahan M4 dengan memberi M5 tugas
-> CDB list (sudah termasuk di lingkup M5). Ini menjaga total beban tetap seimbang.
+   - **Opsi 1 (Loki+Grafana+ntopng) — DIPILIH:** M4 ≈ **3.0** (ringan, cepat, cukup `B2s`).
+   - Opsi 2 (Wazuh) tidak dipakai: butuh `B2ms`, setup lebih lama, dan tidak menambah
+     nilai rubrik untuk proyek ini.
 
 ---
 
