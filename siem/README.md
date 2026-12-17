@@ -38,16 +38,17 @@ Enrichment threat intel dikerjakan engine/M5 (bukan fitur Loki).
 
 ```bash
 cd siem/loki-grafana
-mkdir -p data
-# alert dari engine M3 (kontrak docs/kontrak.md §3):
-python3 -m engine.cli detect --out siem/loki-grafana/data/alerts.jsonl   # dari root repo
+# Promtail membaca langsung artefak live:
+#   alerts  -> <root>/data/alerts.jsonl   (ditulis engine container, NETSUMON_DATA)
+#   conn    -> <root>/sensor/logs/conn*.log (NETSUMON_LOGS)
 docker compose up -d
 ```
 
 - Grafana: `http://localhost:3001` (admin/admin), dashboard **Network Flow Watch**.
 - ntopng: `http://<ip-vm>:3000` (dari docker-compose.yml root).
-- Di VM, Promtail membaca `sensor/logs/conn*.log` dan `sensor/logs/current/conn*.log`.
-  Untuk uji lokal tanpa Zeek, pakai `siem/loki-grafana/.env` berisi `ZEEK_LOGS=./testdata`.
+- Di VM, Promtail membaca `data/alerts.jsonl` (kontrak engine, `docs/kontrak.md` §3) dan
+  `sensor/logs/conn*.log`. Untuk uji lokal tanpa engine/Zeek, buat `siem/loki-grafana/.env`
+  berisi `NETSUMON_DATA=./testdata` dan `NETSUMON_LOGS=./testdata`.
 - Alert lama (> 3 jam) muncul ±1–2 menit setelah masuk (Loki harus flush dulu).
 - Panel "aktual vs 1 jam sebelumnya" adalah pembanding sederhana. Baseline resmi
   (p95 per pasangan src/dst/port) ada di database engine (`baseline_stats`), bukan di Loki.

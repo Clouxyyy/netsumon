@@ -46,6 +46,17 @@ Perintah: `python3 -m engine.cli detect --out alerts.jsonl` (satu objek JSON per
 Skema resmi ada di `schema/alert.schema.json`, validasi dengan
 `python3 tools/validate_alerts.py alerts.jsonl`.
 
+**Path resmi untuk M4 (kontrak engine <-> dashboard):**
+
+- Saat live, `engine.watch` menulis ke `data/alerts.jsonl` (repo root; di container:
+  `/data/alerts.jsonl`). File ini **append-only**, alert yang sama tidak ditulis dua kali
+  meski container restart.
+- Promtail (`siem/loki-grafana/docker-compose.yml`) me-mount `../../data` sebagai
+  `/alerts` dan membaca `{job="alerts"} = /alerts/alerts.jsonl`. Untuk conn.log ia membaca
+  `../../sensor/logs` sebagai `/zeek` (`{job="conn"}`).
+- Field yang dipakai panel dashboard: `rule`, `severity`, `time` (RFC3339, dipakai sebagai
+  timestamp Loki — bukan `ts` epoch), `detail`, `threat_intel`.
+
 | Field | Tipe | Arti |
 | :--- | :--- | :--- |
 | `rule` | string | `night_upload` \| `dns_smuggling` \| `beaconing` \| `new_device` |
