@@ -1,0 +1,19 @@
+{
+  "ip": "198.51.100.7",
+  "checked_at": "2026-12-16T23:58:10",
+  "results": [
+    {
+      "source": "otx",
+      "ok": true,
+      "pulses": 9,
+      "malicious": true
+    },
+    {
+      "source": "abuseipdb",
+      "ok": true,
+      "score": 76,
+      "malicious": true
+    }
+  ],
+  "malicious": true
+}
