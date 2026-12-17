@@ -64,6 +64,8 @@ NEW_DEVICE_PREFIXES = tuple(
 )
 
 BEACON_MIN_CONNS = _int("BEACON_MIN_CONNS", 20)
+# Sliding window in seconds for beaconing evaluation (see engine/detect.py).
+BEACON_WINDOW = _int("BEACON_WINDOW", 3600)
 BEACON_CV_MAX = _float("BEACON_CV_MAX", 0.2)
 
 COOLDOWN_SECONDS = _int("COOLDOWN_SECONDS", 900)

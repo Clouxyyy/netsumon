@@ -141,6 +141,29 @@ class EngineTest(unittest.TestCase):
         self.conn.commit()
         self.assertEqual(detect.detect_new_device(self.conn, set(), since=1797447600.5), [])
 
+    def test_beaconing_fires_again_on_a_second_run(self):
+        """Dua run beacon terpisah jeda panjang harus masing-masing menembak.
+
+        Bug lama: CV dihitung atas seluruh riwayat sejak freeze, jadi gap besar
+        antar-run menenggelamkan sinyal dan run kedua tidak pernah menembak.
+        """
+        base = 1_000_000.0
+        self._ingest_normal()
+        baseline.build(self.conn, freeze=True)
+        # run 1: 21 koneksi tiap 10 s
+        for i in range(21):
+            self._insert_flow(base + i * 10.0, f"br1-{i}", "10.0.0.10",
+                              "198.51.100.7", 443, 10, "aa:aa:aa:aa:aa:01")
+        # jeda 3 jam, lalu run 2: 21 koneksi tiap 10 s
+        for i in range(21):
+            self._insert_flow(base + 3 * 3600.0 + i * 10.0, f"br2-{i}", "10.0.0.10",
+                              "198.51.100.7", 443, 10, "aa:aa:aa:aa:aa:01")
+        self.conn.commit()
+        alerts = detect.detect_beaconing(self.conn, since=base - 1)
+        self.assertEqual(len(alerts), 2, "tiap run beacon harus menembak sekali")
+        self.assertTrue(all(a["detail"].startswith("20 conns in") or
+                            "conns in" in a["detail"] for a in alerts))
+
     def test_force_without_freeze_is_refused(self):
         self._ingest_normal()
         with self.assertRaises(ValueError):

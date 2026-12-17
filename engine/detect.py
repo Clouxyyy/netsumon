@@ -122,16 +122,38 @@ def detect_beaconing(conn, since=0.0):
         if len(times) < config.BEACON_MIN_CONNS:
             continue
         times.sort()
-        gaps = [b - a for a, b in zip(times, times[1:])]
+        # Evaluasi per jendela geser, bukan atas seluruh riwayat: tanpa ini,
+        # satu gap besar (beaconer berhenti lalu lanjut, atau dua run kartu)
+        # menenggelamkan CV gabungan dan run ke-2 tidak pernah menembak.
+        alerts.extend(_beacon_windows(times, src, dst, port))
+    return alerts
+
+
+def _beacon_windows(times, src, dst, port):
+    """Sisi-sisi dengan >= BEACON_MIN_CONNS koneksi dan CV di bawah ambang."""
+    alerts = []
+    start = 0
+    for end in range(len(times)):
+        # Jaga jendela maksimum 1 jam: lembur gap besar antar-jendela tidak
+        # boleh mengubah CV.
+        while times[end] - times[start] > config.BEACON_WINDOW:
+            start += 1
+        n = end - start + 1
+        if n < config.BEACON_MIN_CONNS:
+            continue
+        gaps = [b - a for a, b in zip(times[start:end + 1], times[start + 1:end + 1])]
         mean = statistics.mean(gaps)
         if mean <= 0:
             continue
         cv = statistics.pstdev(gaps) / mean
         if cv < config.BEACON_CV_MAX:
             alerts.append(_alert(
-                "beaconing", times[-1], src, dst, port,
-                f"{len(times)} conns, mean gap {mean:.1f}s, cv {cv:.3f}",
+                "beaconing", times[end], src, dst, port,
+                f"{n} conns in {config.BEACON_WINDOW}s, mean gap {mean:.1f}s, cv {cv:.3f}",
             ))
+            # Lompat ke akhir jendela ini supaya sisi yang sama tidak melapor
+            # ulang di tiap posisi sliding (dedup per 15 menit menangani sisanya).
+            start = end
     return alerts
 
 
