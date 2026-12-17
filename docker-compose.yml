@@ -98,10 +98,19 @@ services:
       mgmt:
         ipv4_address: 10.255.255.10
 
+  # ntopng needs a local Redis; without it it crash-loops and never listens on 3000.
+  ntopng-redis:
+    image: redis:7-alpine
+    container_name: ntopng-redis
+    depends_on: [sensor]
+    network_mode: "service:sensor"
+    restart: unless-stopped
+    command: ["redis-server", "--port", "6379", "--bind", "127.0.0.1", "--save", ""]
+
   ntopng:
     image: ntop/ntopng:latest
     container_name: ntopng
-    depends_on: [sensor]
+    depends_on: [sensor, ntopng-redis]
     network_mode: "service:sensor"
     cap_add: [NET_ADMIN, NET_RAW]
     restart: unless-stopped
@@ -112,7 +121,7 @@ services:
         while [ ! -d /sys/class/net/mon0p ] || [ "$$(cat /sys/class/net/mon0p/carrier 2>/dev/null)" != "1" ]; do
           sleep 0.5
         done
-        exec ntopng -i mon0p -w 3000
+        exec ntopng -i mon0p -w 3000 --redis 127.0.0.1:6379
 
   dns:
     build:
