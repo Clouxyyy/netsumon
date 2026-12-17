@@ -14,12 +14,12 @@ TARGET_PORT="${TARGET_PORT:-5201}"
 SIZE_MB="${SIZE_MB:-80}"
 CONTAINER="${CONTAINER:-staff}"
 
-hour=$(date +%H)
+hour=$(TZ=Asia/Jakarta date +%H)
 if [ "$hour" -ge 6 ] && [ "$hour" -lt 22 ]; then
-  echo "[night_upload] PERINGATAN: sekarang jam $hour, di dalam jam kerja (06-22)." >&2
+  echo "[night_upload] PERINGATAN: sekarang $(TZ=Asia/Jakarta date '+%H:%M') WIB, di dalam jam kerja (06-22)." >&2
   echo "[night_upload] Detektor night_upload sengaja tidak menembak di jam kerja." >&2
-  echo "[night_upload] Untuk uji cepat, set jam container ke luar jam kerja:" >&2
-  echo "               docker exec -u 0 $CONTAINER date -s '2026-12-17 02:00:00'" >&2
+  echo "[night_upload] Untuk uji cepat, jalankan pada jam malam WIB atau pakai:" >&2
+  echo "               sudo NIGHT_FORCE=1 bash scripts/demo/3-attack.sh night" >&2
 fi
 
 echo "[night_upload] mengirim ${SIZE_MB} MB dari $CONTAINER ke ${TARGET_IP}:${TARGET_PORT}"
