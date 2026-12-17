@@ -45,4 +45,4 @@ analytics:
   reporting_enabled: false
 
 frontend:
-  max_outstanding_per_tenant: 2048
+  max_outstanding_per_tenant: 4096
