@@ -20,7 +20,21 @@ python3 tests/gen_sample.py
 | `beaconing.sh` | Beaconing | `curl` tiap 10 s ke satu IP |
 | `new_device.sh` | New device | jalankan container baru di Office LAN |
 
-Stub ada di `cards/` — lengkapi perintahnya.
+
+Semua kartu mengambil target dari environment variable supaya bisa dipakai di lab v2:
+
+| Variabel | Default | Dipakai |
+| :--- | :--- | :--- |
+| `TARGET_IP` | `203.0.113.81` (`ext`) | night upload, beaconing |
+| `TARGET_PORT` | `5201` / `80` | night upload, beaconing |
+| `DNS_RESOLVER` | `172.16.10.53` | dns smuggling |
+| `NEW_MAC` / `NEW_IP` | `02:42:0a:00:be:03` / `192.168.10.88` | new device |
+
+`night_upload.sh` menolak menembak kalau dijalankan pada 06:00-22:00 (memang begitu
+kebijakannya); untuk uji cepat, ubah jam container seperti petunjuk di skrip.
+`new_device.sh` butuh `--cap-add NET_ADMIN` agar bisa menambah rute lewat `rtr`;
+tanpa itu trafiknya tidak melewati sensor.
+
 
 ## Urutan validasi (wajib)
 
