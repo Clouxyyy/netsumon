@@ -272,6 +272,8 @@ services:
       - ./data:/data
       
 
+      - ./sensor/logs:/logs:ro
+      - ./data:/data
     networks:
       mgmt:
         ipv4_address: 10.255.255.30

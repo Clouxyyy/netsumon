@@ -1,0 +1,58 @@
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2020-10-24
+      store: boltdb-shipper
+      object_store: filesystem
+      schema: v11
+      index:
+        prefix: index_
+        period: 24h
+
+# Flush cepat: alert contoh/replay punya timestamp lama (> 3 jam). Loki baru bisa
+# membacanya dari store setelah chunk di-flush; default-nya 30 menit, di sini ~1 menit.
+ingester:
+  chunk_idle_period: 1m
+  chunk_retain_period: 30s
+  max_chunk_age: 10m
+  flush_check_period: 10s
+  wal:
+    enabled: true
+    dir: /loki/wal
+
+limits_config:
+  reject_old_samples: true
+  reject_old_samples_max_age: 720h
+  # Dataset lab kecil (ribuan baris). Tanpa batas ini Loki memecah tiap query
+  # 12-24 jam jadi ratusan shard, antrean frontend penuh dan dashboard dapat
+  # HTTP 429 "too many outstanding requests".
+  query_timeout: 2m
+  split_queries_by_interval: 24h
+  max_query_parallelism: 1
+
+analytics:
+  reporting_enabled: false
+
+query_range:
+  align_queries_with_step: true
+  cache_results: false
+
+frontend:
+  max_outstanding_per_tenant: 128

@@ -1,0 +1,44 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /positions/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  # Alert dari engine M3 (kontrak: satu objek JSON per baris).
+  # Timestamp diambil dari field `time` (RFC3339) supaya alert yang sama tidak terhitung
+  # dua kali saat `detect` menulis ulang file. (Jangan pakai `ts`: float jadi 1.79e+09.)
+  - job_name: alerts
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: alerts
+          __path__: /alerts/alerts.jsonl
+    pipeline_stages:
+      - json:
+          expressions:
+            rule: rule
+            severity: severity
+            time: time
+      - labels:
+          rule:
+          severity:
+      - timestamp:
+          source: time
+          format: RFC3339
+
+  # conn.log JSON dari Zeek (M2).
+  - job_name: conn
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: conn
+          __path__: /zeek/conn*.log
+      - targets: [localhost]
+        labels:
+          job: conn
+          __path__: /zeek/current/conn*.log

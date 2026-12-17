@@ -20,3 +20,6 @@ screenshots/
 
 # course transcripts stay local, never pushed
 docs/transkrip_*.md
+
+# engine runtime state (sqlite + alerts) lives on the VM, never in git
+data/

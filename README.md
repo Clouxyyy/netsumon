@@ -12,7 +12,7 @@ baseline, alert on change, enrich with threat intel, and triage every alert.
 | `infra/` | 1 | Docker Compose: 4 zones + router/firewall + sensor wiring |
 | `sensor/` | 2 | Zeek config (JSON `conn.log` / `dns.log`) |
 | `engine/` | 3 | Flow store + baseline + 4 detectors |
-| `siem/` | 4 | Wazuh **or** Loki+Grafana+ntopng, rules, triage note |
+| `siem/` | 4 | Loki + Grafana + ntopng, dashboard, triage note |
 | `threat-intel/` | 5 | OTX/AbuseIPDB enrichment + MITRE ATT&CK mapping |
 | `tests/` | 6 | Traffic simulation for baseline + 4 cards |
 | `docs/` | 6 | Guide, transcripts, security policy, report |
@@ -32,14 +32,16 @@ and expected verdicts), [`docs/report/REPORT_TEMPLATE.md`](docs/report/REPORT_TE
 
 | Zone | Subnet | Hosts |
 | :--- | :--- | :--- |
-| internet | `10.10.1.0/24` | router `.2`, zeek `.3`, target kartu `.10` (rencana) |
-| dmz | `10.10.2.0/24` | router `.2`, zeek `.3`, `web` `.10` (nginx :80) |
-| data | `10.10.3.0/24` | router `.2`, zeek `.3`, `db` `.10` (postgres :5432) |
-| office | `10.10.4.0/24` | router `.2`, zeek `.3`, `staff` `.10`, `ntopng` `.11` (:3000) |
+| internet | `203.0.113.0/24` | `edge` `.1`, `attacker` `.66`, `inet` `.80`, `ext` `.81` |
+| transit | `10.255.0.0/29` | `rtr` `.1`, `edge` `.2` |
+| office | `192.168.10.0/24` | `rtr` `.1`, `staff` `.10` |
+| dmz | `172.16.10.0/24` | `rtr` `.1`, `web` `.10`, `dns` `.53` |
+| data | `172.16.20.0/24` | `rtr` `.1`, `db` `.10` |
+| mgmt | `10.255.255.0/24` | `rtr` `.2`, `sensor` `.10` (+ ntopng `:3000`), `engine` `.30` |
 
-Router: `10.10.1.2`, `10.10.2.2`, `10.10.3.2`, `10.10.4.2` (default route via `10.10.1.1`).
-Source IPs of the router are skipped during ingest (`NETSUMON_IGNORE_SRC_IPS`) because
-Zeek sees NATed packets twice.
+NAT lives in `edge`; `rtr` only routes and enforces the `nft` default-deny policy.
+`sensor` receives a `tc` mirror on one interface (`mon0p`) before NAT and before the
+firewall, so flows appear once with their real client IP and MAC.
 
 ## Quick start (local, no Azure yet)
 

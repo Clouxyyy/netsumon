@@ -106,7 +106,10 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(parsed[7], 0.0)
         self.assertEqual(parsed[8], 0)
 
-    def test_ingest_skips_router_sources(self):
+    def test_ingest_skips_sources_from_env(self):
+        self._ignore = config.IGNORE_SRC_IPS
+        config.IGNORE_SRC_IPS = {"10.10.4.2"}
+        self.addCleanup(lambda: setattr(config, "IGNORE_SRC_IPS", self._ignore))
         path = os.path.join(self.tmp.name, "router.log")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write('{"ts":1,"uid":"r1","id.orig_h":"10.10.4.2","id.resp_h":"8.8.8.8","id.resp_p":53,"orig_bytes":10}\n')
@@ -115,6 +118,51 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(result["flows"], 1)
         self.assertEqual(result["ignored"], 1)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM flows").fetchone()[0], 1)
+
+    def test_dns_resolver_copies_are_ignored(self):
+        self._ingest_normal()
+        baseline.build(self.conn, freeze=True)
+        self.conn.execute(
+            "INSERT INTO dns VALUES (?,?,?,?,?,?,?)",
+            (1797447601.0, "dns-resolver-1", "172.16.10.53", "8.8.8.8",
+             os.urandom(30).hex() + ".evil.test", "A", "NOERROR"),
+        )
+        self.conn.commit()
+        self.assertEqual(detect.detect_dns_smuggling(self.conn, since=1797447600.5), [])
+
+    def test_new_device_ignores_infrastructure_sources(self):
+        self._ingest_normal()
+        baseline.build(self.conn, freeze=True)
+        self.conn.execute(
+            "INSERT INTO flows VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (1797447601.0, "infra-1", "172.16.10.53", "8.8.8.8", 53, "udp", "dns",
+             0.1, 60, 60, "de:ad:be:ef:00:01"),
+        )
+        self.conn.commit()
+        self.assertEqual(detect.detect_new_device(self.conn, set(), since=1797447600.5), [])
+
+    def test_beaconing_fires_again_on_a_second_run(self):
+        """Dua run beacon terpisah jeda panjang harus masing-masing menembak.
+
+        Bug lama: CV dihitung atas seluruh riwayat sejak freeze, jadi gap besar
+        antar-run menenggelamkan sinyal dan run kedua tidak pernah menembak.
+        """
+        base = 1_000_000.0
+        self._ingest_normal()
+        baseline.build(self.conn, freeze=True)
+        # run 1: 21 koneksi tiap 10 s
+        for i in range(21):
+            self._insert_flow(base + i * 10.0, f"br1-{i}", "10.0.0.10",
+                              "198.51.100.7", 443, 10, "aa:aa:aa:aa:aa:01")
+        # jeda 3 jam, lalu run 2: 21 koneksi tiap 10 s
+        for i in range(21):
+            self._insert_flow(base + 3 * 3600.0 + i * 10.0, f"br2-{i}", "10.0.0.10",
+                              "198.51.100.7", 443, 10, "aa:aa:aa:aa:aa:01")
+        self.conn.commit()
+        alerts = detect.detect_beaconing(self.conn, since=base - 1)
+        self.assertEqual(len(alerts), 2, "tiap run beacon harus menembak sekali")
+        self.assertTrue(all(a["detail"].startswith("20 conns in") or
+                            "conns in" in a["detail"] for a in alerts))
 
     def test_force_without_freeze_is_refused(self):
         self._ingest_normal()
@@ -152,6 +200,58 @@ class EngineTest(unittest.TestCase):
             ["beaconing", "dns_smuggling", "new_device", "night_upload"],
         )
         self.assertEqual(detect.run(self.conn), alerts)
+
+
+
+class ThreatIntelAndDetectorExtraTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.tmp.name, "extra.sqlite")
+        self.conn = store.connect(self.db)
+
+    def tearDown(self):
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def test_dns_smuggling_and_attck_label(self):
+        self.conn.execute(
+            "INSERT INTO dns VALUES (?,?,?,?,?,?,?)",
+            (1000.0, "d0", "10.0.0.10", "10.0.0.1", "www.its.ac.id", "A", "NOERROR"),
+        )
+        self.assertEqual(detect.detect_dns_smuggling(self.conn), [])
+        long_label = "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6"
+        self.conn.execute(
+            "INSERT INTO dns VALUES (?,?,?,?,?,?,?)",
+            (1010.0, "d1", "10.0.0.10", "10.0.0.1", f"{long_label}.evil.test", "A", "NOERROR"),
+        )
+        alerts = detect.detect_dns_smuggling(self.conn)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["attck"], "T1048.003")
+
+    def test_beaconing_and_all_attck_labels(self):
+        for i in range(config.BEACON_MIN_CONNS - 1):
+            self.conn.execute(
+                "INSERT INTO flows VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (2000.0 + i * 10, f"b{i}", "10.0.0.10", "198.51.100.7", 443,
+                 "tcp", "ssl", 1.0, 200, 100, "aa:aa:aa:aa:aa:01"),
+            )
+        self.assertEqual(detect.detect_beaconing(self.conn), [])
+        last_i = config.BEACON_MIN_CONNS - 1
+        self.conn.execute(
+            "INSERT INTO flows VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (2000.0 + last_i * 10, f"b{last_i}", "10.0.0.10", "198.51.100.7", 443,
+             "tcp", "ssl", 1.0, 200, 100, "aa:aa:aa:aa:aa:01"),
+        )
+        alerts = detect.detect_beaconing(self.conn)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["attck"], "T1071")
+
+        store.reset(self.conn)
+        store.ingest(self.conn, sample("conn.normal.log"), sample("dns.normal.log"))
+        baseline.build(self.conn, freeze=True)
+        store.ingest(self.conn, sample("conn.attack.log"), sample("dns.attack.log"))
+        by_rule = {a["rule"]: a["attck"] for a in detect.run(self.conn)}
+        self.assertEqual(by_rule, config.ATTACK_MAP)
 
 
 if __name__ == "__main__":

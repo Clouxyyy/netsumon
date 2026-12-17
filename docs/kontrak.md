@@ -30,20 +30,32 @@ Field yang dipakai engine:
 Contoh baris conn:
 
 ```json
-{"ts":1797390000.0,"uid":"C1797390000000","id.orig_h":"10.10.4.10","id.resp_h":"10.10.2.10","id.resp_p":80,"proto":"tcp","service":"http","duration":1.0,"orig_bytes":1200,"resp_bytes":8000,"orig_l2_addr":"aa:aa:aa:aa:aa:01"}
+{"ts":1797390000.0,"uid":"C1797390000000","id.orig_h":"192.168.10.10","id.resp_h":"172.16.10.10","id.resp_p":80,"proto":"tcp","service":"http","duration":1.0,"orig_bytes":1200,"resp_bytes":8000,"orig_l2_addr":"aa:aa:aa:aa:aa:01"}
 ```
 
 Catatan:
-- Zeek di netns router melihat paket setelah NAT juga; baris dengan sumber IP router
-  (`10.10.1.2`–`10.10.4.2`) dilewati saat ingest (`NETSUMON_IGNORE_SRC_IPS`).
-- Query DNS dari klien harus lewat router/resolver lab (bukan `127.0.0.11` Docker)
-  agar tercatat di `dns.log`.
+- Arsitektur v2 menangkap trafik **sebelum** NAT (`tc` mirror di `rtr`, NAT di `edge`),
+  jadi IP asli terlihat dan tidak ada salinan post-NAT. `NETSUMON_IGNORE_SRC_IPS`
+  default kosong; isi hanya bila memakai capture gaya v1.
+- Query DNS dari klien harus lewat resolver lab `172.16.10.53` (bukan `127.0.0.11`
+  Docker) agar tercatat di `dns.log`.
 
 ## 3. Alert dari engine (M3 -> M4/M5/M6)
 
 Perintah: `python3 -m engine.cli detect --out alerts.jsonl` (satu objek JSON per baris).
 Skema resmi ada di `schema/alert.schema.json`, validasi dengan
 `python3 tools/validate_alerts.py alerts.jsonl`.
+
+**Path resmi untuk M4 (kontrak engine <-> dashboard):**
+
+- Saat live, `engine.watch` menulis ke `data/alerts.jsonl` (repo root; di container:
+  `/data/alerts.jsonl`). File ini **append-only**, alert yang sama tidak ditulis dua kali
+  meski container restart.
+- Promtail (`siem/loki-grafana/docker-compose.yml`) me-mount `../../data` sebagai
+  `/alerts` dan membaca `{job="alerts"} = /alerts/alerts.jsonl`. Untuk conn.log ia membaca
+  `../../sensor/logs` sebagai `/zeek` (`{job="conn"}`).
+- Field yang dipakai panel dashboard: `rule`, `severity`, `time` (RFC3339, dipakai sebagai
+  timestamp Loki — bukan `ts` epoch), `detail`, `threat_intel`.
 
 | Field | Tipe | Arti |
 | :--- | :--- | :--- |
@@ -70,20 +82,27 @@ Triage note (format di dashboard/laporan): `alert | verdict | alasan | ATT&CK | 
 
 | Zona | Subnet | Host |
 | :--- | :--- | :--- |
-| internet | `10.10.1.0/24` | router `.2`, zeek `.3` |
-| dmz | `10.10.2.0/24` | router `.2`, zeek `.3`, web `.10` (:80) |
-| data | `10.10.3.0/24` | router `.2`, zeek `.3`, db `.10` (:5432) |
-| office | `10.10.4.0/24` | router `.2`, zeek `.3`, staff `.10`, ntopng `.11` (:3000) |
+| internet | `203.0.113.0/24` | edge `.1`, attacker `.66`, inet `.80`, ext `.81` |
+| transit | `10.255.0.0/29` | rtr `.1`, edge `.2` |
+| office | `192.168.10.0/24` | rtr `.1`, staff `.10` |
+| dmz | `172.16.10.0/24` | rtr `.1`, web `.10` (:80), dns `.53` |
+| data | `172.16.20.0/24` | rtr `.1`, db `.10` (:5432) |
+| mgmt | `10.255.255.0/24` | rtr `.2`, sensor `.10` (+ntopng :3000), engine `.30` |
 
 Peta subnet -> zona dan matriks alur yang diizinkan ada di `policy/zones.yaml`.
 
 ## 5. Perintah baku
 
 ```bash
+# lokal / CI (file contoh)
 python3 -m engine.cli ingest --conn <conn.log> --dns <dns.log>
 python3 -m engine.cli baseline --freeze
 python3 -m engine.cli detect --out alerts.jsonl
 tests/run_demo.sh
+
+# live (container engine, log Zeek nyata)
+docker exec engine sh /app/tools/engine_cycle.sh freeze   # setelah >= 60 menit learning
+docker exec engine sh /app/tools/engine_cycle.sh detect   # tulis /data/alerts.jsonl
 ```
 
 - `baseline` tanpa `--freeze` hanya preview; baseline beku hanya bisa diganti dengan

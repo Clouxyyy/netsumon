@@ -8,6 +8,7 @@ Usage:
     python3 threat-intel/enrich.py --alerts alerts.jsonl --out alerts.enriched.jsonl
 """
 import argparse
+import ipaddress
 import json
 import os
 import time
@@ -16,8 +17,43 @@ import urllib.request
 from pathlib import Path
 
 SNAPSHOT_DIR = Path(__file__).with_name("snapshots")
+ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
 OTX_URL = "https://otx.alienvault.com/api/v1/indicators/IPv4/{ip}/general"
 ABUSE_URL = "https://api.abuseipdb.com/api/v2/check?ipAddress={ip}&maxAgeInDays=90"
+
+
+def _load_dotenv(env_path=ENV_PATH):
+    """Load KEY=VALUE pairs from repo-root .env without overriding existing env vars."""
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and value:
+            os.environ.setdefault(key, value)
+
+
+INTERNAL_NETS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),
+)
+
+
+def _is_external_ip(target):
+    try:
+        addr = ipaddress.ip_address(target)
+    except ValueError:
+        return False, "domain, not IP"
+    if addr.is_multicast or any(addr in net for net in INTERNAL_NETS):
+        return False, "internal/non-routable IP"
+    return True, None
 
 
 def _cache_path(ip):
@@ -56,6 +92,7 @@ def lookup_abuseipdb(ip):
 
 
 def enrich(ip, refresh=False):
+    _load_dotenv()
     cache = _cache_path(ip)
     if cache.exists() and not refresh:
         return json.loads(cache.read_text(encoding="utf-8"))
@@ -71,10 +108,15 @@ def enrich(ip, refresh=False):
 
 def enrich_alerts(alerts, refresh=False):
     for alert in alerts:
+        dst = alert.get("dst", "")
         if alert.get("dst_port") in (53,):
-            alert["threat_intel"] = {"skipped": "domain, not IP"}
+            alert["threat_intel"] = {"skipped": "domain, not IP", "malicious": False}
             continue
-        alert["threat_intel"] = enrich(alert["dst"], refresh=refresh)
+        is_ext, skip_reason = _is_external_ip(dst)
+        if not is_ext:
+            alert["threat_intel"] = {"skipped": skip_reason, "malicious": False}
+            continue
+        alert["threat_intel"] = enrich(dst, refresh=refresh)
     return alerts
 
 
@@ -89,6 +131,9 @@ def main():
     if args.ip:
         print(json.dumps(enrich(args.ip, refresh=args.refresh), indent=2))
         return
+
+    if not args.alerts:
+        parser.error("provide either --ip or --alerts")
 
     with open(args.alerts, encoding="utf-8") as handle:
         alerts = [json.loads(line) for line in handle if line.strip()]
