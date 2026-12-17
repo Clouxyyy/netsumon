@@ -112,16 +112,37 @@ rule_scope:
     tuning_env: "NETSUMON_NEW_DEVICE_PREFIXES=192.168.10."
     rationale: "Deteksi perangkat asing (MAC baru) hanya sah untuk zona LAN internal (office). Sumber dari internet (mis. 203.0.113.66) bukan perangkat baru internal melainkan false positive."
 
-# Matriks triage rule x zona untuk menentukan verdict TP / FP / benign_but_expected secara deterministik.
+# ---------------------------------------------------------------------------
+# Matriks triage rule x zona (TP / TN / FP / FN)
+#
+# `expected_alert: true`  -> konteks ini MEMANG seharusnya memicu alert
+#                              alert muncul  = true_positive  (TP)
+#                              alert absen   = false_negative (FN)  <-- bahaya
+# `expected_alert: false` -> konteks ini TIDAK boleh memicu alert
+#                              alert absen   = true_negative  (TN)
+#                              alert muncul  = false_positive (FP)
+#
+# Jadi `verdict` adalah klasifikasi bila alert BENAR-BENAR muncul; `true_negative`
+# berarti yang benar adalah DIAM, dan suara apa pun di konteks itu = FP.
+# ---------------------------------------------------------------------------
 triage_matrix:
-  - {rule: night_upload,  src_zone: office,   dst_zone: internet, verdict: true_positive,       note: "Eksfiltrasi data besar dari workstation di luar jam kerja"}
-  - {rule: night_upload,  src_zone: data,     dst_zone: internet, verdict: true_positive,       note: "Eksfiltrasi database; ubah ke benign_but_expected hanya jika ada jadwal backup resmi"}
-  - {rule: night_upload,  src_zone: internet, dst_zone: any,      verdict: false_positive,      note: "Di luar cakupan: sumber bukan host internal"}
-  - {rule: dns_smuggling, src_zone: office,   dst_zone: dmz,      verdict: true_positive,       note: "Query tunneling dari klien Office ke resolver lab 172.16.10.53"}
-  - {rule: dns_smuggling, src_zone: dmz,      dst_zone: internet, verdict: false_positive,      note: "Salinan upstream dari resolver 172.16.10.53 (sudah dikecualikan via DNS_IGNORE_SRC)"}
-  - {rule: beaconing,     src_zone: office,   dst_zone: internet, verdict: true_positive,       note: "Callback C2 periodik (CV < 0.2) dari workstation ke server luar"}
-  - {rule: beaconing,     src_zone: mgmt,     dst_zone: any,      verdict: false_positive,      note: "Polling monitoring/healthcheck teratur dari zona mgmt"}
-  - {rule: new_device,    src_zone: office,   dst_zone: dmz,      verdict: true_positive,       note: "Perangkat/MAC asing muncul di Office LAN dan berkomunikasi lintas zona"}
-  - {rule: new_device,    src_zone: office,   dst_zone: internet, verdict: true_positive,       note: "Perangkat/MAC asing di Office LAN mengakses Internet"}
-  - {rule: new_device,    src_zone: internet, dst_zone: dmz,      verdict: false_positive,      note: "Host eksternal (mis. 203.0.113.66) bukan perangkat LAN baru; cegah via NEW_DEVICE_PREFIXES=192.168.10."}
-  - {rule: new_device,    src_zone: mgmt,     dst_zone: any,      verdict: false_positive,      note: "Komponen infrastruktur mgmt (sudah dikecualikan via NEW_DEVICE_IGNORE_SRC)"}
+  # --- konteks yang HARUS memicu alert (expected_alert: true) ---
+  - {rule: night_upload,  src_zone: office,   dst_zone: internet, expected_alert: true,  verdict: true_positive, note: "Eksfiltrasi data besar dari workstation di luar jam kerja"}
+  - {rule: night_upload,  src_zone: data,     dst_zone: internet, expected_alert: true,  verdict: true_positive, note: "Eksfiltrasi database; ubah ke benign_but_expected hanya jika ada jadwal backup resmi"}
+  - {rule: dns_smuggling, src_zone: office,   dst_zone: dmz,      expected_alert: true,  verdict: true_positive, note: "Query tunneling dari klien Office ke resolver lab 172.16.10.53"}
+  - {rule: beaconing,     src_zone: office,   dst_zone: internet, expected_alert: true,  verdict: true_positive, note: "Callback C2 periodik (CV < 0.2) dari workstation ke server luar"}
+  - {rule: new_device,    src_zone: office,   dst_zone: dmz,      expected_alert: true,  verdict: true_positive, note: "Perangkat/MAC asing muncul di Office LAN dan berkomunikasi lintas zona"}
+  - {rule: new_device,    src_zone: office,   dst_zone: internet, expected_alert: true,  verdict: true_positive, note: "Perangkat/MAC asing di Office LAN mengakses Internet"}
+
+  # --- konteks yang HARUS DIAM (expected_alert: false, alias TN) ---
+  # Kalau salah satu baris di bawah tetap memunculkan alert, itu FP.
+  - {rule: beaconing,     src_zone: mgmt,     dst_zone: any,      expected_alert: false, verdict: true_negative, note: "Polling monitoring/healthcheck teratur dari zona mgmt; zona ini tidak di-mirror sehingga normalnya TN"}
+  - {rule: beaconing,     src_zone: office,   dst_zone: dmz,      expected_alert: false, verdict: true_negative, note: "Trafik web/DNS internal berulang; dst di luar valid_dst_zones (internet) -> harus diam"}
+  - {rule: dns_smuggling, src_zone: dmz,      dst_zone: internet, expected_alert: false, verdict: true_negative, note: "Salinan upstream dari resolver 172.16.10.53 (dikecualikan via DNS_IGNORE_SRC) -> harus diam"}
+  - {rule: new_device,    src_zone: mgmt,     dst_zone: any,      expected_alert: false, verdict: true_negative, note: "Komponen infrastruktur mgmt (dikecualikan via NEW_DEVICE_IGNORE_SRC) -> harus diam"}
+  - {rule: new_device,    src_zone: dmz,      dst_zone: any,      expected_alert: false, verdict: true_negative, note: "MAC layanan/infra DMZ (web, dns) bukan perangkat baru -> harus diam"}
+  - {rule: "*",           src_zone: office,   dst_zone: office,   expected_alert: false, verdict: true_negative, note: "Trafik intra-zona tidak melewati rtr sehingga tidak ter-mirror; ketiadaan alert di sini sah (blind spot terdokumentasi)"}
+
+  # --- di luar cakupan: alert muncul = alarm palsu (expected_alert: false) ---
+  - {rule: night_upload,  src_zone: internet, dst_zone: any,      expected_alert: false, verdict: false_positive, note: "Di luar cakupan: sumber bukan host internal"}
+  - {rule: new_device,    src_zone: internet, dst_zone: dmz,      expected_alert: false, verdict: false_positive, note: "Host eksternal (mis. 203.0.113.66) bukan perangkat LAN baru; cegah via NEW_DEVICE_PREFIXES=192.168.10."}
