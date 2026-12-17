@@ -3,7 +3,7 @@
 # Owner: M6. Lengkapi IP tujuan + ukuran file sesuai lab.
 set -euo pipefail
 
-TARGET_IP="${TARGET_IP:-203.0.113.9}"   # IP "Internet" di lab
+TARGET_IP="${TARGET_IP:-203.0.113.81}"   # ext (evil.test) di zona internet
 SIZE_MB="${SIZE_MB:-80}"
 
 echo "[night_upload] mengirim ${SIZE_MB} MB ke ${TARGET_IP} ..."

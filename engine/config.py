@@ -35,18 +35,46 @@ MULTI_LABEL_SUFFIXES = {
     "com.my", "com.br", "co.in", "co.kr", "com.cn",
 } | {s.strip().lower() for s in os.environ.get("NETSUMON_EXTRA_SUFFIXES", "").split(",") if s.strip()}
 
+# The sensor mirrors rtr ingress, so a DNS query appears twice: once from the
+# client to the lab resolver, once from the resolver to the upstream server.
+# Counting both would alert with the resolver as the source, which is wrong
+# attribution; the client-side copy is always the one to keep.
+DNS_IGNORE_SRC = {
+    ip.strip() for ip in os.environ.get("NETSUMON_DNS_IGNORE_SRC", "172.16.10.53").split(",")
+    if ip.strip()
+}
+
+# Infrastructure addresses that show up as `orig_h` only because the mirror sees
+# router/resolver traffic that the host itself originated. They are not devices,
+# so they must never raise `new_device`. Comma separated.
+NEW_DEVICE_IGNORE_SRC = {
+    ip.strip() for ip in os.environ.get(
+        "NETSUMON_NEW_DEVICE_IGNORE_SRC",
+        "10.255.0.1,10.255.0.2,10.255.255.2,10.255.255.10,10.255.255.30,"
+        "10.255.255.254,172.16.10.1,172.16.10.53,172.16.20.1,192.168.10.1,"
+        "203.0.113.1",
+    ).split(",") if ip.strip()
+}
+
+# Optional allowlist of endpoint prefixes. Empty = every non-infrastructure
+# source is eligible (the default for the sample data and for CI).
+NEW_DEVICE_PREFIXES = tuple(
+    p.strip() for p in os.environ.get("NETSUMON_NEW_DEVICE_PREFIXES", "").split(",")
+    if p.strip()
+)
+
 BEACON_MIN_CONNS = _int("BEACON_MIN_CONNS", 20)
 BEACON_CV_MAX = _float("BEACON_CV_MAX", 0.2)
 
 COOLDOWN_SECONDS = _int("COOLDOWN_SECONDS", 900)
 
-# With Zeek attached to the router namespace a packet is seen twice when the
-# router NATs it: once with the real client IP and once with the router's own
-# zone IP. Those post-NAT copies would duplicate alerts, so they are skipped.
+# Architecture v2 mirrors rtr ingress before NAT and before the firewall, so a
+# flow appears once with its real client IP and nothing needs skipping. The
+# variable is kept for deployments that still capture post-NAT (v1 style) and
+# MUST be empty by default: skipping an address silently deletes evidence.
 IGNORE_SRC_IPS = {
-    ip.strip() for ip in os.environ.get(
-        "NETSUMON_IGNORE_SRC_IPS", "10.10.1.2,10.10.2.2,10.10.3.2,10.10.4.2"
-    ).split(",") if ip.strip()
+    ip.strip() for ip in os.environ.get("NETSUMON_IGNORE_SRC_IPS", "").split(",")
+    if ip.strip()
 }
 
 ATTACK_MAP = {

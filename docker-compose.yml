@@ -238,6 +238,30 @@ services:
       internet:
         ipv4_address: 203.0.113.66
 
+  # Engine (M3): ingest Zeek logs -> baseline -> detect -> /data/alerts.jsonl.
+  # Management plane only: no IP in any data zone, reads the sensor logs read-only.
+  engine:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.engine
+    container_name: engine
+    restart: unless-stopped
+    depends_on: [sensor]
+    environment:
+      NETSUMON_TZ: Asia/Jakarta
+      NETSUMON_DB: /data/netsumon.sqlite
+      NETSUMON_ALERTS: /data/alerts.jsonl
+      NETSUMON_LOGS: /logs
+      NETSUMON_ENRICH: /app/threat-intel/enrich.py
+      # v2 captures pre-NAT: no router copies to skip. Left empty on purpose.
+      NETSUMON_IGNORE_SRC_IPS: ""
+    volumes:
+      - ./sensor/logs:/logs:ro
+      - ./data:/data
+    networks:
+      mgmt:
+        ipv4_address: 10.255.255.30
+
 networks:
   internet:
     driver: bridge
