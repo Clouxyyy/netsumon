@@ -91,7 +91,20 @@ def lookup_abuseipdb(ip):
         return {"source": "abuseipdb", "ok": False, "reason": str(exc)}
 
 
+def _skipped(target, reason):
+    return {
+        "ip": target,
+        "checked_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "results": [],
+        "skipped": reason,
+        "malicious": False,
+    }
+
+
 def enrich(ip, refresh=False):
+    is_ext, skip_reason = _is_external_ip(ip)
+    if not is_ext:
+        return _skipped(ip, skip_reason)
     _load_dotenv()
     cache = _cache_path(ip)
     if cache.exists() and not refresh:
@@ -110,11 +123,11 @@ def enrich_alerts(alerts, refresh=False):
     for alert in alerts:
         dst = alert.get("dst", "")
         if alert.get("dst_port") in (53,):
-            alert["threat_intel"] = {"skipped": "domain, not IP", "malicious": False}
+            alert["threat_intel"] = _skipped(dst, "domain, not IP")
             continue
         is_ext, skip_reason = _is_external_ip(dst)
         if not is_ext:
-            alert["threat_intel"] = {"skipped": skip_reason, "malicious": False}
+            alert["threat_intel"] = _skipped(dst, skip_reason)
             continue
         alert["threat_intel"] = enrich(dst, refresh=refresh)
     return alerts
