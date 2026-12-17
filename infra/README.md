@@ -79,9 +79,18 @@ sudo bash infra/verify.sh   # verifikasi 7 tahap (mgmt isolation, non-SLL MAC, p
 chronyc tracking            # NTP sinkron
 df -h                       # sisa disk
 docker compose ps           # service jalan
+docker exec rtr ip route    # cek tabel routing antar-zona
+docker exec staff ping -c 2 172.16.10.10   # tes lintas zona: office -> dmz (web)
 docker exec rtr nft list ruleset
 sudo dmesg | grep FW-DROP
 ```
+
+### Daftar Bukti & Screenshot Infra (Bantuan M6 untuk M1)
+Simpan screenshot berikut di `docs/report/screenshots/` untuk lampiran Bab 2 laporan PDF:
+- [ ] `infra-01-azure-vm.png` — Azure Portal: ringkasan VM `B2s`, region Indonesia Central, Static Public IP.
+- [ ] `infra-02-deallocated.png` — Azure Portal: status VM terkonfirmasi **`Stopped (deallocated)`** (bukti kepatuhan billing).
+- [ ] `infra-03-verify-sh.png` — Terminal VM: output `sudo bash infra/verify.sh` lulus semua tahap + `docker compose ps`.
+- [ ] `infra-04-chrony-route.png` — Terminal VM: output `chronyc tracking` (NTP sinkron) & tes ping lintas zona (`staff → web`).
 
 ---
 
