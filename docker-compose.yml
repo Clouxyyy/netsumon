@@ -257,6 +257,8 @@ services:
     restart: unless-stopped
     depends_on: [sensor]
     environment:
+      OTX_API_KEY: ${OTX_API_KEY:-}
+      ABUSEIPDB_API_KEY: ${ABUSEIPDB_API_KEY:-}
       NETSUMON_TZ: Asia/Jakarta
       NETSUMON_DB: /data/netsumon.sqlite
       NETSUMON_ALERTS: /data/alerts.jsonl
@@ -265,6 +267,11 @@ services:
       # v2 captures pre-NAT: no router copies to skip. Left empty on purpose.
       NETSUMON_IGNORE_SRC_IPS: ""
     volumes:
+      - ./threat-intel/snapshots:/app/threat-intel/snapshots
+      - ./sensor/logs:/logs:ro
+      - ./data:/data
+      
+
       - ./sensor/logs:/logs:ro
       - ./data:/data
     networks:
