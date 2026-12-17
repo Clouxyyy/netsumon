@@ -7,7 +7,6 @@ Modul ini memperkaya (*enrich*) alert anomali dengan reputasi IP eksternal dari 
 | File / Folder | Fungsi |
 | :--- | :--- |
 | `enrich.py` | Lookup reputasi IP ke OTX & AbuseIPDB, auto-load `.env`, cache ke `snapshots/`, dan *degrade* aman bila API key kosong |
-| `build_cdb.py` | Mengonversi hasil JSON di `snapshots/` menjadi CDB list (`ip:desc`) di `siem/wazuh/alienvault-reputation` |
 | `snapshots/` | Cache hasil lookup JSON per IP (`<ip>.json`) untuk mode offline saat demo |
 
 ## Konfigurasi `.env` dan Rate Limit API
@@ -23,13 +22,15 @@ ABUSEIPDB_API_KEY=isi_api_key_abuseipdb_anda
    - **AbuseIPDB (Free Plan):** maksimal **1.000 pengecekan/hari** pada endpoint `/api/v2/check`.
    - `enrich.py` membaca `snapshots/<ip>.json` secara default kecuali diberi flag `--refresh`.
 
-## Alur Snapshot & Wazuh CDB Sebelum Demo
+## Alur Snapshot Sebelum Demo
 
 ~~~bash
-python3 threat-intel/enrich.py --ip 203.0.113.9
-python3 threat-intel/enrich.py --alerts alerts.jsonl --out alerts.enriched.jsonl
-python3 threat-intel/build_cdb.py
+python3 threat-intel/enrich.py --ip 203.0.113.81
+python3 threat-intel/enrich.py --alerts data/alerts.jsonl --out data/alerts.enriched.jsonl
 ~~~
+
+Hasil enrichment sudah masuk ke `alerts.jsonl` lewat `engine/watch.py` (`--enrich`), lalu
+dibaca Promtail dan ditampilkan di Grafana (`siem/loki-grafana/`). Tidak ada CDB/Wazuh.
 
 ## Pemetaan MITRE ATT&CK
 

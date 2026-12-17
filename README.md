@@ -12,7 +12,7 @@ baseline, alert on change, enrich with threat intel, and triage every alert.
 | `infra/` | 1 | Docker Compose: 4 zones + router/firewall + sensor wiring |
 | `sensor/` | 2 | Zeek config (JSON `conn.log` / `dns.log`) |
 | `engine/` | 3 | Flow store + baseline + 4 detectors |
-| `siem/` | 4 | Wazuh **or** Loki+Grafana+ntopng, rules, triage note |
+| `siem/` | 4 | Loki + Grafana + ntopng, dashboard, triage note |
 | `threat-intel/` | 5 | OTX/AbuseIPDB enrichment + MITRE ATT&CK mapping |
 | `tests/` | 6 | Traffic simulation for baseline + 4 cards |
 | `docs/` | 6 | Guide, transcripts, security policy, report |
