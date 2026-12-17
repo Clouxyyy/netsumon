@@ -1,0 +1,49 @@
+# Stack dashboard M4: Loki + Grafana + Promtail (ntopng sudah ada di docker-compose.yml root).
+# Project terpisah (netsumon-siem) -> tidak bentrok dengan stack lab (netsumon).
+# Port: Grafana 3001 (ntopng sudah memakai 3000), Loki 3100 (hanya localhost).
+name: netsumon-siem
+
+services:
+  loki:
+    image: grafana/loki:2.9.8
+    container_name: siem-loki
+    command: -config.file=/etc/loki/config.yml
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - ./loki-config.yml:/etc/loki/config.yml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+
+  promtail:
+    image: grafana/promtail:2.9.8
+    container_name: siem-promtail
+    command: -config.file=/etc/promtail/config.yml
+    volumes:
+      - ./promtail-config.yml:/etc/promtail/config.yml:ro
+      - ./data:/alerts:ro
+      - ${ZEEK_LOGS:-../../sensor/logs}:/zeek:ro
+      - promtail-positions:/positions
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: siem-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/netsumon.json
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+volumes:
+  loki-data:
+  promtail-positions:
+  grafana-data:
