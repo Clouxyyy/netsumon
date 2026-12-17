@@ -42,3 +42,15 @@ scrape_configs:
         labels:
           job: conn
           __path__: /zeek/current/conn*.log
+
+  # dns.log JSON dari Zeek (M2): query, qtype, rcode untuk panel DNS di dashboard.
+  - job_name: dns
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: dns
+          __path__: /zeek/dns*.log
+      - targets: [localhost]
+        labels:
+          job: dns
+          __path__: /zeek/current/dns*.log
