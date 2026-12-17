@@ -98,10 +98,19 @@ services:
       mgmt:
         ipv4_address: 10.255.255.10
 
+  # ntopng needs a local Redis; without it it crash-loops and never listens on 3000.
+  ntopng-redis:
+    image: redis:7-alpine
+    container_name: ntopng-redis
+    depends_on: [sensor]
+    network_mode: "service:sensor"
+    restart: unless-stopped
+    command: ["redis-server", "--port", "6379", "--bind", "127.0.0.1", "--save", ""]
+
   ntopng:
     image: ntop/ntopng:latest
     container_name: ntopng
-    depends_on: [sensor]
+    depends_on: [sensor, ntopng-redis]
     network_mode: "service:sensor"
     cap_add: [NET_ADMIN, NET_RAW]
     restart: unless-stopped
@@ -112,7 +121,7 @@ services:
         while [ ! -d /sys/class/net/mon0p ] || [ "$$(cat /sys/class/net/mon0p/carrier 2>/dev/null)" != "1" ]; do
           sleep 0.5
         done
-        exec ntopng -i mon0p -w 3000
+        exec ntopng -i mon0p -w 3000 --redis 127.0.0.1:6379
 
   dns:
     build:
@@ -237,6 +246,35 @@ services:
     networks:
       internet:
         ipv4_address: 203.0.113.66
+
+  # Engine (M3): ingest Zeek logs -> baseline -> detect -> /data/alerts.jsonl.
+  # Management plane only: no IP in any data zone, reads the sensor logs read-only.
+  engine:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.engine
+    container_name: engine
+    restart: unless-stopped
+    depends_on: [sensor]
+    environment:
+      OTX_API_KEY: ${OTX_API_KEY:-}
+      ABUSEIPDB_API_KEY: ${ABUSEIPDB_API_KEY:-}
+      NETSUMON_TZ: Asia/Jakarta
+      NETSUMON_DB: /data/netsumon.sqlite
+      NETSUMON_ALERTS: /data/alerts.jsonl
+      NETSUMON_LOGS: /logs
+      NETSUMON_ENRICH: /app/threat-intel/enrich.py
+      # v2 captures pre-NAT: no router copies to skip. Left empty on purpose.
+      NETSUMON_IGNORE_SRC_IPS: ""
+    volumes:
+      - ./threat-intel/snapshots:/app/threat-intel/snapshots
+      - ./sensor/logs:/logs:ro
+      - ./data:/data
+      
+
+    networks:
+      mgmt:
+        ipv4_address: 10.255.255.30
 
 networks:
   internet:
