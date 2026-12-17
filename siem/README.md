@@ -26,3 +26,10 @@ Tujuan: dashboard *who-talks-to-whom* + alert + triage note.
 
 - Loki/Grafana **tidak** punya graf alur bawaan → tetap butuh **ntopng** untuk
   *who-talks-to-whom*.
+
+## Keputusan M4: Opsi 1 (Loki + Grafana + ntopng)
+
+Alasan: waktu pengerjaan singkat, stack lebih ringan dari Wazuh (cukup VM `B2s`), dan
+graf *who-talks-to-whom* sudah dilayani ntopng (UI di port 3000, sudah ada di
+`docker-compose.yml`). Grafana dipasang di port 3001 supaya tidak bentrok dengan ntopng.
+Enrichment threat intel dikerjakan engine/M5 (bukan fitur Loki).
