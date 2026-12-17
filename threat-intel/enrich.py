@@ -93,6 +93,9 @@ def lookup_abuseipdb(ip):
 
 def enrich(ip, refresh=False):
     _load_dotenv()
+    is_ext, skip_reason = _is_external_ip(ip)
+    if not is_ext:
+        return {"ip": ip, "skipped": skip_reason, "malicious": False}
     cache = _cache_path(ip)
     if cache.exists() and not refresh:
         return json.loads(cache.read_text(encoding="utf-8"))
@@ -102,7 +105,8 @@ def enrich(ip, refresh=False):
         "results": [lookup_otx(ip), lookup_abuseipdb(ip)],
     }
     result["malicious"] = any(item.get("malicious") for item in result["results"])
-    cache.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    if all(item.get("ok") for item in result["results"]):
+        cache.write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result
 
 
