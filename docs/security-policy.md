@@ -28,19 +28,66 @@ One alert per `(rule, src, dst)` per **15-minute bucket** (`COOLDOWN_SECONDS = 9
 `engine/config.py`). `new_device` is stricter: one alert per unseen MAC for its first
 sighting only. A second `detect` on the same data returns the same alerts (no growth).
 
-## Lab network (for live validation)
+## Lab network & zone properties (for live validation)
 
-| Zone | Subnet | Key hosts |
-| :--- | :--- | :--- |
-| internet | `203.0.113.0/24` | edge `.1`, attacker `.66`, inet `.80`, ext `.81` |
-| transit | `10.255.0.0/29` | rtr `.1`, edge `.2` |
-| office | `192.168.10.0/24` | rtr `.1`, staff `.10` |
-| dmz | `172.16.10.0/24` | rtr `.1`, web `.10`, dns `.53` |
-| data | `172.16.20.0/24` | rtr `.1`, db `.10` |
-| mgmt | `10.255.255.0/24` | rtr `.2`, sensor `.10` (+ntopng :3000), engine `.30` |
+Mirrors `policy/zones.yaml` (v2):
+
+| Zone | Subnet | Trust Level | Role | Mirrored (`mon0p`) | Key hosts |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| `internet` | `203.0.113.0/24` | `untrusted` | External network | Yes | `edge` (`.1`), `attacker` (`.66`), `inet` (`.80`), `ext` (`.81`) |
+| `transit` | `10.255.0.0/29` | `infrastructure` | Router–Edge link | Yes | `rtr` (`.1`), `edge` (`.2`) |
+| `office` | `192.168.10.0/24` | `internal_user` | Workstation LAN | Yes | `rtr` (`.1`), `staff` (`.10`) |
+| `dmz` | `172.16.10.0/24` | `semi_trusted` | Public services & DNS | Yes | `rtr` (`.1`), `web` (`.10`), `dns` (`.53`) |
+| `data` | `172.16.20.0/24` | `restricted` | Database tier | Yes | `rtr` (`.1`), `db` (`.10`) |
+| `mgmt` | `10.255.255.0/24` | `management_isolated` | Monitoring & SIEM | No | `rtr` (`.2`), `sensor` (`.10`, +ntopng `:3000`), `engine` (`.30`) |
 
 Hours are evaluated in `Asia/Jakarta` (`NETSUMON_TZ`), regardless of the host clock (the
 VM and CI run in UTC). Capture is pre-NAT, so `NETSUMON_IGNORE_SRC_IPS` is empty.
+
+## Per-zone rule scope (`rule × zone`)
+
+Defines which source and destination zones are valid for each detection rule (`policy/zones.yaml` `rule_scope`). Alerts firing outside the valid scope are classified as **false positives**:
+
+| Rule id | Valid `src_zone` | Valid `dst_zone` | Excluded `src_zone` | Zone-based FP tuning |
+| :--- | :--- | :--- | :--- | :--- |
+| `night_upload` | `office`, `data`, `dmz` | `internet` | `internet`, `transit`, `mgmt` | Only internal-to-external outbound transfers count as exfiltration |
+| `dns_smuggling` | `office`, `data`, `dmz` | `dmz`, `internet` | `internet`, `transit`, `mgmt` | Exclude resolver `172.16.10.53` (`NETSUMON_DNS_IGNORE_SRC`) |
+| `beaconing` | `office`, `data`, `dmz` | `internet` | `internet`, `transit`, `mgmt` | Ignore periodic monitoring traffic originating from `mgmt` |
+| `new_device` | `office` | `dmz`, `data`, `internet` | `internet`, `transit`, `mgmt` | Set `NETSUMON_NEW_DEVICE_PREFIXES=192.168.10.` so external/infra IPs never trigger `new_device` |
+
+## Triage matrix (`rule × zone`) & real false-positive case
+
+| Rule | `src_zone` → `dst_zone` | Verdict | Rationale |
+| :--- | :--- | :--- | :--- |
+| `night_upload` | `office` / `data` → `internet` | **True Positive** | Large outbound transfer outside work hours (`benign_but_expected` only for approved backup) |
+| `night_upload` | `internet` → any | **False Positive** | Source is external, not internal exfiltration |
+| `dns_smuggling` | `office` → `dmz` (`172.16.10.53`) | **True Positive** | High-entropy / long-label tunneling query from internal client |
+| `dns_smuggling` | `dmz` (`172.16.10.53`) → `internet` | **False Positive** | Resolver upstream copy (prevented by `DNS_IGNORE_SRC`) |
+| `beaconing` | `office` / `data` / `dmz` → `internet` | **True Positive** | Low-jitter (`CV < 0.2`) automated C2 callback to external host |
+| `beaconing` | `mgmt` → any | **False Positive** | Scheduled monitoring / healthcheck polling |
+| `new_device` | `office` → `dmz` / `data` / `internet` | **True Positive** | Unseen MAC appearing on internal LAN after baseline freeze |
+| `new_device` | `internet` → `dmz` | **False Positive** | External host (e.g., `attacker` `203.0.113.66`) is not a new internal LAN device |
+| `new_device` | `mgmt` / `transit` → any | **False Positive** | Infrastructure component (prevented by `NEW_DEVICE_IGNORE_SRC`) |
+
+> **Documented live False Positive case:** During VM validation (`2026-12-17T20:31:29+07:00`), `new_device` fired for `src=203.0.113.66` (`attacker`, zone `internet`) → `dst=172.16.10.10:22` (`web`, zone `dmz`). Because `NEW_DEVICE_IGNORE_SRC` only lists infrastructure IPs and `NEW_DEVICE_PREFIXES` defaults to empty, an external Internet source slipped through. Under the per-zone rule scope (`new_device.valid_src_zones: [office]`), this alert is deterministically triaged as **False Positive**; setting `NETSUMON_NEW_DEVICE_PREFIXES=192.168.10.` in `docker-compose.yml` prevents it in production.
+
+## Zone segmentation policy (per-zone matrix)
+
+Mirrors `policy/zones.yaml` (v2) and `infra/firewall.nft` (`table inet fw`, default-deny
+`policy drop` + `FW-DROP` logging on `rtr`):
+
+| From Zone | To Zone | Protocol & Ports | Action | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `office` (`192.168.10.0/24`) | `dmz` (`172.16.10.0/24`) | TCP `53, 80, 443`; UDP `53` | **ALLOW** | Internal web & lab DNS (`172.16.10.53`) |
+| `office` (`192.168.10.0/24`) | `data` (`172.16.20.0/24`) | TCP `5432` | **ALLOW** | PostgreSQL access for lab testing |
+| `office` (`192.168.10.0/24`) | `internet` (`203.0.113.0/24`) | Any | **ALLOW** | Normal outbound & attack card demo |
+| `dmz` (`172.16.10.0/24`) | `data` (`172.16.20.0/24`) | TCP `5432` | **ALLOW** | `web` -> PostgreSQL database |
+| `dmz` (`172.16.10.0/24`) | `internet` (`203.0.113.0/24`) | UDP `53` | **ALLOW** | DMZ resolver -> upstream DNS |
+| `internet` (`203.0.113.0/24`) | `dmz` (`172.16.10.0/24`) | TCP `80, 443` | **ALLOW** | Public web service via `edge` DNAT |
+| `mgmt` (`10.255.255.0/24`) | Any zone | Any | **ALLOW** | Operational management & monitoring |
+| `internet` | `office`, `data`, or non-`80/443` on `dmz` | Any | **DROP (`FW-DROP`)** | Prevent inbound intrusion |
+| Any data zone (`office`/`dmz`/`data`/`internet`/`transit`) | `mgmt` (`10.255.255.0/24`) | Any | **DROP (`FW-DROP`)** | Management plane isolation |
+| All other cross-zone flows (incl. cross-zone ICMP) | Any | Any | **DROP (`FW-DROP`)** | Default-deny posture |
 
 ## Expected result
 

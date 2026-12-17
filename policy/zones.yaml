@@ -1,5 +1,6 @@
-# Peta subnet -> zona dan matriks alur antar-zona (Arsitektur v2).
-# Satu sumber kebenaran untuk M1 (infra/firewall.nft), M3 (detektor segmentasi), M4 (dashboard).
+# Peta subnet -> zona, properti zona, matriks firewall, cakupan rule per zona,
+# dan matriks triage TP/FP (Arsitektur v2).
+# Satu sumber kebenaran untuk M1 (infra/firewall.nft), M3 (engine), M4 (dashboard), M6 (policy).
 version: 2
 
 zones:
@@ -13,8 +14,56 @@ zones:
 default_public_zone: internet
 default_private_zone: unknown
 
+# Properti tiap zona (trust level, peran, apakah di-mirror ke mon0p, daftar host).
+zone_properties:
+  internet:
+    trust_level: untrusted
+    role: external_network
+    mirrored: true
+    hosts:
+      - {name: edge,     ip: "203.0.113.1",  role: nat_gateway}
+      - {name: attacker, ip: "203.0.113.66", role: external_attacker}
+      - {name: inet,     ip: "203.0.113.80", role: external_benign}
+      - {name: ext,      ip: "203.0.113.81", role: external_c2_target}
+  transit:
+    trust_level: infrastructure
+    role: router_edge_link
+    mirrored: true
+    hosts:
+      - {name: rtr,  ip: "10.255.0.1", role: core_router_firewall}
+      - {name: edge, ip: "10.255.0.2", role: nat_gateway}
+  office:
+    trust_level: internal_user
+    role: workstation_lan
+    mirrored: true
+    hosts:
+      - {name: rtr,   ip: "192.168.10.1",  role: gateway}
+      - {name: staff, ip: "192.168.10.10", role: employee_workstation}
+  dmz:
+    trust_level: semi_trusted
+    role: public_services_and_dns
+    mirrored: true
+    hosts:
+      - {name: rtr, ip: "172.16.10.1",  role: gateway}
+      - {name: web, ip: "172.16.10.10", role: http_service}
+      - {name: dns, ip: "172.16.10.53", role: lab_dns_resolver}
+  data:
+    trust_level: restricted
+    role: database_tier
+    mirrored: true
+    hosts:
+      - {name: rtr, ip: "172.16.20.1",  role: gateway}
+      - {name: db,  ip: "172.16.20.10", role: postgresql_db}
+  mgmt:
+    trust_level: management_isolated
+    role: monitoring_and_siem
+    mirrored: false
+    hosts:
+      - {name: rtr,          ip: "10.255.255.2",  role: mgmt_gateway}
+      - {name: sensor,       ip: "10.255.255.10", role: zeek_and_ntopng}
+      - {name: engine,       ip: "10.255.255.30", role: anomaly_engine}
+
 # Alur yang DIIZINKAN (sinkron dengan infra/firewall.nft dan docs/arsitektur-v2.md §6).
-# Selain daftar ini ditolak oleh rtr (policy drop + log FW-DROP).
 allowed_flows:
   - {from: office,   to: dmz,      proto: tcp,  ports: [53, 80, 443], note: "DNS & web internal DMZ"}
   - {from: office,   to: dmz,      proto: udp,  ports: [53],          note: "DNS ke resolver DMZ (172.16.10.53)"}
@@ -25,6 +74,54 @@ allowed_flows:
   - {from: internet, to: dmz,      proto: tcp,  ports: [80, 443],     note: "layanan web publik di DMZ via DNAT edge"}
   - {from: mgmt,     to: any,      proto: any,  ports: [],            note: "akses operasional dari segmen manajemen"}
 
-# Sengaja DITOLAK + dicatat FW-DROP:
-# - internet -> office / data / port selain 80,443 di dmz
-# - semua zona (office/dmz/data/internet/transit) -> mgmt
+# Alur yang DILARANG secara eksplisit (ditegakkan oleh policy drop + log FW-DROP di rtr).
+denied_flows:
+  - {from: internet, to: office,   proto: any,  ports: [],          action: drop_and_log, reason: "mencegah intrusi langsung dari internet ke workstation"}
+  - {from: internet, to: data,     proto: any,  ports: [],          action: drop_and_log, reason: "database tidak boleh diakses langsung dari internet"}
+  - {from: internet, to: dmz,      proto: tcp,  ports: [22, 5432],  action: drop_and_log, reason: "hanya port web 80/443 yang dibuka ke DMZ"}
+  - {from: data,     to: office,   proto: any,  ports: [],          action: drop_and_log, reason: "database tidak boleh menginisiasi koneksi ke workstation"}
+  - {from: dmz,      to: office,   proto: any,  ports: [],          action: drop_and_log, reason: "DMZ terkompromi tidak boleh pivot ke Office LAN"}
+  - {from: office,   to: mgmt,     proto: any,  ports: [],          action: drop_and_log, reason: "isolasi management plane dari pengguna internal"}
+  - {from: dmz,      to: mgmt,     proto: any,  ports: [],          action: drop_and_log, reason: "isolasi management plane dari DMZ"}
+  - {from: data,     to: mgmt,     proto: any,  ports: [],          action: drop_and_log, reason: "isolasi management plane dari Data Zone"}
+  - {from: internet, to: mgmt,     proto: any,  ports: [],          action: drop_and_log, reason: "isolasi management plane dari Internet"}
+  - {from: any,      to: any,      proto: icmp, ports: [],          action: drop_and_log, reason: "ICMP lintas zona diblokir oleh default-deny forward chain"}
+
+# Kebijakan cakupan per zona untuk setiap rule deteksi (menentukan parameter FP berbasis zona).
+rule_scope:
+  night_upload:
+    valid_src_zones: [office, data, dmz]
+    valid_dst_zones: [internet]
+    excluded_src_zones: [internet, transit, mgmt]
+    rationale: "Eksfiltrasi malam hanya bermakna untuk trafik keluar dari zona internal ke Internet."
+  dns_smuggling:
+    valid_src_zones: [office, data, dmz]
+    valid_dst_zones: [dmz, internet]
+    excluded_src_zones: [internet, transit, mgmt]
+    excluded_src_ips: ["172.16.10.53"]
+    rationale: "Atribusi pelaku tunneling harus pada klien internal, bukan resolver DMZ (172.16.10.53) atau host eksternal."
+  beaconing:
+    valid_src_zones: [office, data, dmz]
+    valid_dst_zones: [internet]
+    excluded_src_zones: [internet, transit, mgmt]
+    rationale: "Callback C2 periodik berasal dari host internal terkompromi menuju server eksternal."
+  new_device:
+    valid_src_zones: [office]
+    valid_dst_zones: [dmz, data, internet]
+    excluded_src_zones: [internet, transit, mgmt]
+    tuning_env: "NETSUMON_NEW_DEVICE_PREFIXES=192.168.10."
+    rationale: "Deteksi perangkat asing (MAC baru) hanya sah untuk zona LAN internal (office). Sumber dari internet (mis. 203.0.113.66) bukan perangkat baru internal melainkan false positive."
+
+# Matriks triage rule x zona untuk menentukan verdict TP / FP / benign_but_expected secara deterministik.
+triage_matrix:
+  - {rule: night_upload,  src_zone: office,   dst_zone: internet, verdict: true_positive,       note: "Eksfiltrasi data besar dari workstation di luar jam kerja"}
+  - {rule: night_upload,  src_zone: data,     dst_zone: internet, verdict: true_positive,       note: "Eksfiltrasi database; ubah ke benign_but_expected hanya jika ada jadwal backup resmi"}
+  - {rule: night_upload,  src_zone: internet, dst_zone: any,      verdict: false_positive,      note: "Di luar cakupan: sumber bukan host internal"}
+  - {rule: dns_smuggling, src_zone: office,   dst_zone: dmz,      verdict: true_positive,       note: "Query tunneling dari klien Office ke resolver lab 172.16.10.53"}
+  - {rule: dns_smuggling, src_zone: dmz,      dst_zone: internet, verdict: false_positive,      note: "Salinan upstream dari resolver 172.16.10.53 (sudah dikecualikan via DNS_IGNORE_SRC)"}
+  - {rule: beaconing,     src_zone: office,   dst_zone: internet, verdict: true_positive,       note: "Callback C2 periodik (CV < 0.2) dari workstation ke server luar"}
+  - {rule: beaconing,     src_zone: mgmt,     dst_zone: any,      verdict: false_positive,      note: "Polling monitoring/healthcheck teratur dari zona mgmt"}
+  - {rule: new_device,    src_zone: office,   dst_zone: dmz,      verdict: true_positive,       note: "Perangkat/MAC asing muncul di Office LAN dan berkomunikasi lintas zona"}
+  - {rule: new_device,    src_zone: office,   dst_zone: internet, verdict: true_positive,       note: "Perangkat/MAC asing di Office LAN mengakses Internet"}
+  - {rule: new_device,    src_zone: internet, dst_zone: dmz,      verdict: false_positive,      note: "Host eksternal (mis. 203.0.113.66) bukan perangkat LAN baru; cegah via NEW_DEVICE_PREFIXES=192.168.10."}
+  - {rule: new_device,    src_zone: mgmt,     dst_zone: any,      verdict: false_positive,      note: "Komponen infrastruktur mgmt (sudah dikecualikan via NEW_DEVICE_IGNORE_SRC)"}
