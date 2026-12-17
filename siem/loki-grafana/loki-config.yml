@@ -43,3 +43,6 @@ limits_config:
 
 analytics:
   reporting_enabled: false
+
+frontend:
+  max_outstanding_per_tenant: 2048
