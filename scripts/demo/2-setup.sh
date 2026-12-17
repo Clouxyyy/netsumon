@@ -18,12 +18,26 @@ bash "$ROOT/infra/up.sh"
 ok "infra siap"
 
 step "2/6 infra/verify.sh"
-if bash "$ROOT/infra/verify.sh"; then
-  ok "verifikasi infra lolos"
-else
-  bad "verifikasi infra gagal — perbaiki dulu"
+# Zeek butuh beberapa detik untuk menulis log pertama setelah container dibuat.
+# Tanpa jeda ini verify gagal di langkah 5/7 ("conn.log belum ada") walau
+# topologinya sehat; karena itu dicoba ulang beberapa kali.
+verify_ok=0
+for attempt in 1 2 3; do
+  echo "  percobaan $attempt/3..."
+  if bash "$ROOT/infra/verify.sh"; then
+    verify_ok=1
+    break
+  fi
+  if [ "$attempt" -lt 3 ]; then
+    warn "verify belum lolos, tunggu 15 detik lalu coba lagi"
+    sleep 15
+  fi
+done
+if [ "$verify_ok" -ne 1 ]; then
+  bad "verifikasi infra gagal 3x — cek 'sudo bash infra/verify.sh' manual"
   exit 1
 fi
+ok "verifikasi infra lolos"
 
 step "3/6 SIEM (Loki + Promtail + Grafana)"
 siem up -d >/dev/null
