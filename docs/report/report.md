@@ -68,7 +68,8 @@ Docker tidak memiliki *port mirroring* fisik ala switch. Oleh karena itu, arsite
 - **Keunggulan:** salinan diambil **pre-NAT** dan **pre-firewall** (IP asli klien utuh, tidak ada duplikasi paket post-NAT, header Ethernet/MAC `orig_l2_addr` utuh).
 - **Blind spot yang terdokumentasi:** trafik **intra-zona** (dua container dalam bridge/subnet yang sama) langsung diteruskan oleh Linux bridge tanpa melewati `rtr`, sehingga tidak terlihat oleh sensor. Oleh karena itu, pengujian kartu *New device* wajib melakukan komunikasi **lintas zona** (`office → dmz`).
 
-*(Lampiran screenshot infra dari `docs/report/screenshots/`: `infra-01-azure-vm.png`, `infra-02-deallocated.png`, `infra-03-verify-sh.png`, `infra-04-chrony-route.png` — diisi setelah pengambilan bukti live bersama M1.)*
+**Bukti Operasional Infrastruktur, NTP & Firewall (`docker compose ps`, `chronyc tracking`, `ping` di-drop vs `curl HTTP 200 OK`):**
+![Infra Status, NTP, and Firewall Verification](screenshots/infra-01-ps-chrony-fw.png)
 
 ---
 
@@ -178,7 +179,28 @@ Pengujian terotomatisasi telah dijalankan secara lokal pada branch `feat/sim-and
 | MITRE ATT&CK | `T1200` |
 | Triage Note | `new_device \| true_positive \| MAC baru 02:42:0a:00:be:05 berkomunikasi lintas zona (Office -> DMZ) setelah baseline freeze \| T1200 \| skipped (internal IP)` |
 
-*(Screenshot terminal & dashboard disimpan di `docs/report/screenshots/` untuk disisipkan sebelum ekspor PDF final.)*
+**Bukti Terminal — Baseline `frozen = True`, Validasi `OK: 4 alerts valid`, dan Potongan Log Asli Zeek (`conn.log` & `dns.log`) untuk 4 Kartu:**
+
+![Baseline Frozen and Alert Schema Validation](screenshots/live-01-frozen-validate.jpg)
+
+![Zeek conn.log and dns.log Excerpts for Four Cards](screenshots/live-02-zeek-logs.jpg)
+
+### 5.3 Bukti Visual Dashboard Live (Grafana & ntopng)
+
+**1. Grafana — Ringkasan Alert, JSON Alert Terbaru (`triage: true_positive`), Top Talkers & Byte per Zona:**
+![Grafana Overview & Latest Alert](screenshots/grafana-01-overview.png)
+
+**2. Grafana — Tren Lalu Lintas Keluar: Sekarang vs 1 Jam Lalu (lonjakan 80 MiB saat `night_upload`):**
+![Grafana Traffic Trend](screenshots/grafana-02-traffic-trend.png)
+
+**3. Grafana — Panel Triage, Sebaran ATT&CK, Severity, Zona Tujuan, Protokol, Threat Intel & DNS rcode:**
+![Grafana Middle Panels](screenshots/grafana-03-panels-middle.png)
+
+**4. Grafana — Tabel `Detail alert` (4 kartu dengan verdict `true_positive` & `false_positive` otomatis dari `policy/zones.yaml`):**
+![Grafana Detail Alert Table](screenshots/grafana-04-detail-alert.png)
+
+**5. ntopng — Graf *Who-Talks-to-Whom* (`Top Flow Talkers`: `192.168.10.10` → `172.16.10.10` DMZ & `203.0.113.81` Internet via HTTP):**
+![ntopng Top Flow Talkers](screenshots/ntopng-01-top-flow-talkers.jpg)
 
 ---
 
