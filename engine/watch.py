@@ -104,6 +104,12 @@ def cycle(conn, logs, alerts_path, seen, enrich=None):
                     alert["threat_intel"] = enrich(alert["dst"])
                 except Exception as exc:
                     alert["threat_intel"] = {"ok": False, "reason": str(exc)}
+                # Threat intel yang menyatakan tujuan benar-benar berbahaya
+                # menaikkan severity ke critical — bukti eksternal, bukan
+                # sekadar besaran trafik.
+                ti = alert.get("threat_intel") or {}
+                if isinstance(ti, dict) and ti.get("malicious"):
+                    alert["severity"] = "critical"
             with open(alerts_path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps(alert) + "\n")
             written += 1

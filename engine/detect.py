@@ -72,9 +72,12 @@ def detect_night_upload(conn, stats, global_p95, since=0.0):
         p95 = stats.get((src, dst, port), (0, 0.0, global_p95))[2] or global_p95
         threshold = max(config.NIGHT_MIN_BYTES, config.UPLOAD_FACTOR * p95)
         if orig >= threshold:
+            # 200 MiB+ jauh melampaui ambang normal: bukti eksfiltrasi kuat.
+            sev = "critical" if orig >= config.CRITICAL_UPLOAD_BYTES else None
             alerts.append(_alert(
                 "night_upload", ts, src, dst, port,
                 f"{orig} bytes at {hour:02d}:00 (threshold {int(threshold)})",
+                severity=sev,
             ))
     return alerts
 
@@ -98,16 +101,23 @@ def detect_dns_smuggling(conn, since=0.0):
 
     for (src, domain), times in windows.items():
         times.sort()
-        start = 0
+        # Cari laju PUNCAK dalam jendela, bukan pelanggaran pertama: kalau
+        # berhenti di pelanggaran pertama, count selalu tepat di atas
+        # DNS_RATE_MAX dan eskalasi ke critical tidak akan pernah tercapai.
+        start, peak, peak_ts = 0, 0, 0.0
         for end in range(len(times)):
             while times[end] - times[start] > config.DNS_WINDOW:
                 start += 1
-            if end - start + 1 > config.DNS_RATE_MAX:
-                alerts.append(_alert(
-                    "dns_smuggling", times[end], src, domain, 53,
-                    f"{end - start + 1} queries in {config.DNS_WINDOW}s",
-                ))
-                break
+            count = end - start + 1
+            if count > peak:
+                peak, peak_ts = count, times[end]
+        if peak > config.DNS_RATE_MAX:
+            sev = "critical" if peak >= config.CRITICAL_DNS_RATE else None
+            alerts.append(_alert(
+                "dns_smuggling", peak_ts, src, domain, 53,
+                f"{peak} queries in {config.DNS_WINDOW}s",
+                severity=sev,
+            ))
     return alerts
 
 
@@ -224,10 +234,14 @@ def detect_new_device(conn, known_macs, since=0.0):
 
     alerts = []
     for mac, (ts, src, dst, port) in first.items():
-        alerts.append(_alert(
-            "new_device", ts, src, dst, port,
-            f"unseen MAC {mac} first seen; {count[mac]} flows from {', '.join(sorted(ips[mac]))}",
-        ))
+        # Perangkat asing yang menyentuh zona data (mis. DB 5432) bukan sekadar
+        # "perangkat baru": itu pergerakan lateral, bukti jauh lebih kuat.
+        lateral = (port == 5432 or dst.startswith("172.16.20."))
+        sev = "critical" if lateral else None
+        detail = f"unseen MAC {mac} first seen; {count[mac]} flows from {', '.join(sorted(ips[mac]))}"
+        if lateral:
+            detail += f"; lateral movement to {dst}:{port}"
+        alerts.append(_alert("new_device", ts, src, dst, port, detail, severity=sev))
     return alerts
 
 
@@ -272,7 +286,7 @@ def triage_of(rule, src, dst, port):
     return "true_positive" if best else "false_positive"
 
 
-def _alert(rule, ts, src, dst, port, detail):
+def _alert(rule, ts, src, dst, port, detail, severity=None):
     return {
         "rule": rule,
         "ts": float(ts),
@@ -280,7 +294,7 @@ def _alert(rule, ts, src, dst, port, detail):
         "src": src,
         "dst": dst,
         "dst_port": int(port),
-        "severity": SEVERITY[rule],
+        "severity": severity or SEVERITY[rule],
         "attck": config.ATTACK_MAP[rule],
         "detail": detail,
         "triage": triage_of(rule, src, dst, port),

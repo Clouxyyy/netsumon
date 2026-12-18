@@ -256,3 +256,86 @@ class ThreatIntelAndDetectorExtraTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _ts_at_wib_hour(hour):
+    """Epoch untuk jam lokal Asia/Jakarta tertentu (zona kebijakan engine)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    day = datetime(2027, 1, 15, tzinfo=ZoneInfo("Asia/Jakarta")).date()
+    return datetime(day.year, day.month, day.day, hour, tzinfo=ZoneInfo("Asia/Jakarta")).timestamp()
+
+
+class SeverityEscalationTest(unittest.TestCase):
+    """Severity `critical` hanya untuk bukti yang jauh lebih kuat."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.tmp.name, "sev.sqlite")
+        self.conn = store.connect(self.db)
+
+    def tearDown(self):
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def test_night_upload_normal_stays_high(self):
+        alerts = detect.detect_night_upload(
+            _conn_with(self, [(_ts_at_wib_hour(3), "192.168.10.10",
+                               "203.0.113.81", 5201, 25 * 1024 * 1024)]),
+            {}, 0.0, since=_ts_at_wib_hour(0) - 3600)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["severity"], "high")
+
+    def test_night_upload_huge_becomes_critical(self):
+        alerts = detect.detect_night_upload(
+            _conn_with(self, [(_ts_at_wib_hour(3), "192.168.10.10",
+                               "203.0.113.81", 5201,
+                               config.CRITICAL_UPLOAD_BYTES + 1)]),
+            {}, 0.0, since=_ts_at_wib_hour(0) - 3600)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["severity"], "critical")
+
+    def test_new_device_to_data_tier_is_critical(self):
+        alerts = detect.detect_new_device(
+            _conn_with(self, [(_ts_at_wib_hour(3), "192.168.10.88",
+                               "172.16.20.10", 5432, 100)],
+                        mac="02:42:0a:00:be:99"),
+            set(), since=_ts_at_wib_hour(0) - 3600)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["severity"], "critical")
+        self.assertIn("lateral movement", alerts[0]["detail"])
+
+    def test_new_device_normal_stays_medium(self):
+        alerts = detect.detect_new_device(
+            _conn_with(self, [(_ts_at_wib_hour(3), "192.168.10.88",
+                               "172.16.10.10", 80, 100)],
+                        mac="02:42:0a:00:be:98"),
+            set(), since=_ts_at_wib_hour(0) - 3600)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["severity"], "medium")
+
+    def test_dns_burst_becomes_critical(self):
+        conn = store.connect(os.path.join(self.tmp.name, "dns.sqlite"))
+        try:
+            base = _ts_at_wib_hour(10)
+            for i in range(config.CRITICAL_DNS_RATE + 5):
+                conn.execute("INSERT OR IGNORE INTO dns VALUES (?,?,?,?,?,?,?)",
+                             (base + i, f"d{i}", "192.168.10.10",
+                              "172.16.10.53", f"q{i}.evil.test", "A", "NOERROR"))
+            conn.commit()
+            alerts = detect.detect_dns_smuggling(conn, since=base - 10)
+            crit = [a for a in alerts if a["severity"] == "critical"]
+            self.assertTrue(crit, "laju query ekstrem harus naik ke critical")
+        finally:
+            conn.close()
+
+
+def _conn_with(case, rows, mac="aa:bb:cc:dd:ee:01"):
+    """DB sementara berisi flows (ts, src, dst, port, orig) untuk uji detektor."""
+    conn = store.connect(os.path.join(case.tmp.name, f"x{len(rows)}-{id(rows)}.sqlite"))
+    for ts, src, dst, port, orig in rows:
+        conn.execute("INSERT INTO flows VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                     (ts, f"u-{ts}-{src}", src, dst, port, "tcp", "http",
+                      1.0, orig, 0, mac))
+    conn.commit()
+    return conn

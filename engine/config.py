@@ -88,6 +88,13 @@ IGNORE_SRC_IPS = {
     if ip.strip()
 }
 
+# Ambang untuk menaikkan severity ke "critical". Dasar: hanya ketika bukti
+# jauh melampaui ambang deteksi normal ATAU tujuan sudah terbukti berbahaya
+# (threat intel). Tanpa salah satu, rule tetap high/medium — supaya label
+# "critical" tetap berarti sesuatu dan tidak dipakai untuk memeriahkan dashboard.
+CRITICAL_UPLOAD_BYTES = _int("CRITICAL_UPLOAD_BYTES", 200 * 1024 * 1024)   # 200 MiB
+CRITICAL_DNS_RATE = _int("CRITICAL_DNS_RATE", 200)                        # query / DNS_WINDOW
+
 ATTACK_MAP = {
     "night_upload": "T1041",
     "dns_smuggling": "T1048.003",
