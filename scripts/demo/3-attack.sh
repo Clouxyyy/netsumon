@@ -79,6 +79,41 @@ wait_alert() {
   return 1
 }
 
+# Kartu new_device melapor SEKALI per MAC (desain: satu perangkat = satu
+# peristiwa). Kalau kartu dijalankan ulang tanpa reset, MAC default sudah
+# terpakai dan detektor sengaja diam. Helper ini memilih MAC acak yang belum
+# pernah muncul supaya kartu tetap bisa didemokan berulang.
+mac_used() {
+  # 0 = MAC sudah pernah terlihat di flows (kartu akan terdedup)
+  sudo docker exec engine python3 -c "
+import sqlite3,sys
+try:
+    c=sqlite3.connect('/data/netsumon.sqlite')
+    r=c.execute('select 1 from flows where lower(src_mac)=? limit 1', (sys.argv[1].lower(),)).fetchone()
+    sys.exit(0 if r else 1)
+except Exception:
+    sys.exit(1)
+" "$1" 2>/dev/null
+}
+
+fresh_mac() {
+  local base="${1:-02:42:0a:00:be}" used mac i
+  used="$(sudo docker exec engine python3 -c "
+import sqlite3
+try:
+    c=sqlite3.connect('/data/netsumon.sqlite')
+    print(' '.join(r[0] for r in c.execute('select lower(src_mac) from flows where src_mac<>\'\'' group by 1')))
+except Exception:
+    pass
+" 2>/dev/null || true)"
+  for i in $(seq 1 99); do
+    mac="$(printf '%s:%02x' "$base" "$i")"
+    case " $used " in *" $mac "*) continue ;; esac
+    echo "$mac"; return 0
+  done
+  echo "$base:01"
+}
+
 run_card() {
   local name="$1"
   # Target bisa diubah dari luar: TARGET_IP / TARGET_PORT / SIZE_MB / SMUGGLE_DOMAIN
@@ -127,14 +162,24 @@ run_card() {
       ;;
     newdevice)
       step "Kartu NEW DEVICE (T1200)"
-      echo "  container MAC baru ${NEW_MAC:-02:42:0a:00:be:05} di office -> web"
-      NEW_MAC="${NEW_MAC:-02:42:0a:00:be:05}" NEW_IP="${NEW_IP:-192.168.10.88}" \
+      local nmac="${NEW_MAC:-02:42:0a:00:be:05}"
+      if [ -z "${NEW_MAC:-}" ]; then
+        mac_used "$nmac" && nmac="$(fresh_mac 02:42:0a:00:be)" \
+          && echo "  MAC default sudah terpakai -> memakai MAC segar $nmac"
+      fi
+      echo "  container MAC baru $nmac di office -> web"
+      NEW_MAC="$nmac" NEW_IP="${NEW_IP:-192.168.10.88}" \
         WAIT="${NEW_WAIT:-20}" bash "$ROOT/tests/cards/new_device.sh"
       ;;
     lateral)
       step "Kartu LATERAL MOVEMENT (T1200, severity critical)"
-      echo "  perangkat asing ${NEW_MAC:-02:42:0a:00:be:77} di office -> db:5432"
-      NEW_MAC="${NEW_MAC:-02:42:0a:00:be:77}" NEW_IP="${NEW_IP:-192.168.10.91}" \
+      local lmac="${NEW_MAC:-02:42:0a:00:be:77}"
+      if [ -z "${NEW_MAC:-}" ]; then
+        mac_used "$lmac" && lmac="$(fresh_mac 02:42:0a:00:be)" \
+          && echo "  MAC default sudah terpakai -> memakai MAC segar $lmac"
+      fi
+      echo "  perangkat asing $lmac di office -> db:5432"
+      NEW_MAC="$lmac" NEW_IP="${NEW_IP:-192.168.10.91}" \
         WAIT="${NEW_WAIT:-20}" bash "$ROOT/tests/cards/lateral_movement.sh"
       ;;
     *)
