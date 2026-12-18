@@ -26,8 +26,13 @@ sysctl -w net.netfilter.nf_log_all_netns=1 >/dev/null 2>&1 || true
 
 echo "== 1/5 Membangun & menyalakan seluruh container v2"
 docker compose up -d --build
-# Recreate sensor & ntopng agar selalu bind ke interface veth mon0p yang baru saat up.sh diulang
-docker compose up -d --force-recreate --no-deps sensor ntopng
+# Recreate sensor dan SEMUA container yang memakai network_mode: service:sensor.
+# `network_mode: service:<name>` mengikat ke ID container saat dibuat, bukan ke
+# namanya. Jadi begitu `sensor` di-recreate, ntopng-redis tetap menunjuk ke
+# container lama yang sudah dihapus: ntopng lalu crash-loop dengan
+# "Redis.cpp: Connection refused" dan port 3000 mati sampai di-recreate.
+# ntopng-redis HARUS ikut di daftar ini, bukan hanya sensor + ntopng.
+docker compose up -d --force-recreate --no-deps sensor ntopng-redis ntopng
 
 echo "== 2/5 Menunggu container inti siap"
 REQUIRED_CONTAINERS=(edge rtr sensor ntopng dns web db staff inet ext attacker)
