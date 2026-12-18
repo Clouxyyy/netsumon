@@ -133,6 +133,7 @@ triage_matrix:
   - {rule: beaconing,     src_zone: office,   dst_zone: internet, expected_alert: true,  verdict: true_positive, note: "Callback C2 periodik (CV < 0.2) dari workstation ke server luar"}
   - {rule: new_device,    src_zone: office,   dst_zone: dmz,      expected_alert: true,  verdict: true_positive, note: "Perangkat/MAC asing muncul di Office LAN dan berkomunikasi lintas zona"}
   - {rule: new_device,    src_zone: office,   dst_zone: internet, expected_alert: true,  verdict: true_positive, note: "Perangkat/MAC asing di Office LAN mengakses Internet"}
+  - {rule: new_device,    src_zone: office,   dst_zone: data,     expected_alert: true,  verdict: true_positive, note: "Perangkat asing langsung menyentuh zona data = pergerakan lateral; severity critical"}
 
   # --- konteks yang HARUS DIAM (expected_alert: false, alias TN) ---
   # Kalau salah satu baris di bawah tetap memunculkan alert, itu FP.

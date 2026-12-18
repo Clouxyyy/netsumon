@@ -24,7 +24,8 @@ Kartu yang tersedia:
   dns         query hex 60 karakter ke evil.test                  (T1048.003)
   night       kirim 80 MB ke ext:5201 di luar jam kerja            (T1041)
   newdevice   container MAC baru di office -> web                 (T1200)
-  all         keempat kartu berurutan
+  lateral     perangkat asing office -> db:5432 (critical)        (T1200)
+  all         keempat kartu standar berurutan (tidak termasuk lateral)
 
 Contoh:
   sudo bash scripts/demo/3-attack.sh beaconing
@@ -130,6 +131,12 @@ run_card() {
       NEW_MAC="${NEW_MAC:-02:42:0a:00:be:05}" NEW_IP="${NEW_IP:-192.168.10.88}" \
         WAIT="${NEW_WAIT:-20}" bash "$ROOT/tests/cards/new_device.sh"
       ;;
+    lateral)
+      step "Kartu LATERAL MOVEMENT (T1200, severity critical)"
+      echo "  perangkat asing ${NEW_MAC:-02:42:0a:00:be:77} di office -> db:5432"
+      NEW_MAC="${NEW_MAC:-02:42:0a:00:be:77}" NEW_IP="${NEW_IP:-192.168.10.91}" \
+        WAIT="${NEW_WAIT:-20}" bash "$ROOT/tests/cards/lateral_movement.sh"
+      ;;
     *)
       bad "kartu tidak dikenal: $name"
       usage
@@ -181,6 +188,7 @@ case "$card" in
       dns)       rule=dns_smuggling ;;
       night)     rule=night_upload ;;
       newdevice) rule=new_device ;;
+      lateral)   rule=new_device ;;
       *) rule="$card" ;;
     esac
     before="$(count_rule "$rule")"

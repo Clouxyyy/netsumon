@@ -130,6 +130,7 @@ TRIAGE_MATRIX = (
     ("beaconing", "office", "dmz", False),
     ("new_device", "office", "dmz", True),
     ("new_device", "office", "internet", True),
+    ("new_device", "office", "data", True),
     ("new_device", "internet", "dmz", False),
     ("new_device", "mgmt", "any", False),
     ("new_device", "dmz", "any", False),
